@@ -86,3 +86,6 @@ ol{list-style:none;padding:0}
 @media(max-width:640px){#cards{padding:14px}.hand{flex-direction:column;gap:10px}.hand button{flex:none;display:grid;grid-template-columns:118px 1fr;grid-template-rows:auto auto 1fr auto;padding:0 0 10px;min-height:128px;transform:none}.hand .art{grid-row:1/5;height:calc(100% + 10px);aspect-ratio:auto;margin:0}.hand small{padding-top:9px}.hand small,.hand strong,.hand em,.had{padding-left:12px;padding-right:10px}.hand strong{font-size:25px}.hand em{font-size:18px;margin:3px 0 8px}}
 @media(max-height:560px) and (min-width:641px){.hand .art{aspect-ratio:2/1}.hand em{font-size:17px}.hand strong{font-size:25px}}
 @media(prefers-reduced-motion:reduce){.go,#board li.new{animation:none}}
+
+/* A hint must not show through behind the three cards. */
+body:has(#cards:not([hidden])) #note { visibility: hidden }
