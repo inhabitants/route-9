@@ -4,7 +4,6 @@ import '@fontsource/barlow-condensed/latin-700.css'
 import '@fontsource/barlow-condensed/latin-800.css'
 import './style.css'
 import * as THREE from 'three'
-import { ARTS, artNow, setArt, type Art } from './art'
 import * as board from './board'
 import { Body } from './bodies'
 import { Cards } from './cards'
@@ -21,7 +20,6 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const COUNT = ['Nobody', 'You', 'Two', 'Three', 'Four', 'All five']
 const STEP = 1 / 60
 
-setArt((new URLSearchParams(location.search).get('art') ?? 'oil') as Art)
 if (new URLSearchParams(location.search).has('board')) board.showBoard($('board'))
 else play()
 
@@ -80,7 +78,7 @@ function play(): void {
     sound.wake()
     if (demo || (endAt && clock - endAt > 1.3)) start(false)
   })
-  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle(); if (e.code === 'KeyP') setArt(ARTS[(ARTS.indexOf(artNow()) + 1) % ARTS.length]!) })
+  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle() })
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
@@ -291,7 +289,7 @@ function play(): void {
     stage.torch.intensity = sim.team.length ? stage.night * 75 : 0
 
     const lost = sim.lost[0]
-    flareLight.intensity = lost ? 13 + Math.sin(clock * 23) * 4 : 0
+    flareLight.intensity = lost ? 4.5 + Math.sin(clock * 23) * 1.2 : 0
     if (lost) { flareLight.position.set(lost.x + 0.4, 0.7, lost.z + 0.3); if (Math.random() < dt * 26) fx.flare(lost.x, lost.z); point(lostMark, lost.x, lost.z, `${Math.round(Math.hypot(lost.x - L.x, lost.z - L.z))} m`) } else lostMark.hidden = true
 
     const b = sim.bus
@@ -368,7 +366,7 @@ function play(): void {
       if (clock > liveAt && !endAt) { liveAt = clock + 0.5; board.live(sim.score, sim.team.length, plate) }
     }
     hud(dt)
-    document.body.className = `${artNow()}${stage.night > 0.45 ? ' night' : ''}`
+    document.body.className = stage.night > 0.45 ? 'night' : ''
   }
 
   // ---------- keep it smooth on a weak machine ----------
@@ -396,7 +394,7 @@ function play(): void {
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.
   Object.assign(window, { r9: {
-    stage, fx, sound, setArt, get sim() { return sim }, start,
+    stage, fx, sound, get sim() { return sim }, start,
     cards,
     skip(seconds: number, drive = true) {
       const was = demo

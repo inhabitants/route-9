@@ -19,7 +19,7 @@ export const PERKS: Perk[] = [
   { id: 'hard', name: 'Hot rounds', text: 'Every gun hits 20% harder', max: 3 },
   { id: 'legs', name: 'Light feet', text: 'The squad moves 12% faster', max: 2 },
   { id: 'steady', name: 'Steady hands', text: 'Lose less fire while moving', max: 2 },
-  { id: 'magnet', name: 'Magnet', text: 'Canisters fly to you from twice as far', max: 2 },
+  { id: 'magnet', name: 'Magnet', text: 'Canisters fly in from twice as far', max: 2 },
 ]
 /** Only when everything else is taken. */
 const PATCH: Perk = { id: 'patch', name: 'Patch up', text: 'Everyone back to full life', max: 99 }

@@ -1,6 +1,5 @@
 // Blood, brass, smoke, tracers, and the stains that stay for the rest of the run.
 import * as THREE from 'three'
-import { ART } from './art'
 import { rng } from './map'
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color()
@@ -109,7 +108,7 @@ export class Fx {
   light(x: number, y: number, z: number, color: number, power: number, t: number): void {
     const i = this.flashAt
     this.flashAt = (i + 1) % 3
-    this.flash[i] = { t, max: t, power: power * [0.34, 0.5, 0.45][ART.uStyle.value]! }
+    this.flash[i] = { t, max: t, power }
     this.lights[i]!.position.set(x, y + 0.7, z)
     this.lights[i]!.color.set(color)
   }
@@ -124,7 +123,7 @@ export class Fx {
     for (let k = 0; k < 3; k++) this.hot.add(0xffc25a, { x: mx, y, z: mz, vx: ux * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, vy: (Math.random() - 0.3) * 2, vz: uz * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, s: 0.13 * big, life: 0.07, g: 0 }, 2.6)
     this.hot.add(0xffe2a0, { x: mx, y, z: mz, s: 0.3 * big, life: 0.05, g: 0 }, 3)
     this.hard.add(0xb98a3a, { x: x + ux * 0.4, y: 1.25, z: z + uz * 0.4, vx: -uz * 1.8 + (Math.random() - 0.5), vy: 2.4 + Math.random(), vz: ux * 1.8 + (Math.random() - 0.5), s: 0.055, life: 1.6 })
-    this.light(mx, 1.5, mz, 0xffb45e, 16 * big, 0.07)
+    this.light(mx, 1.5, mz, 0xfff4e8, 8 * big, 0.07) // near white: a warm one would stain the paper red
   }
 
   blood(x: number, z: number, dx: number, dz: number, n: number, y = 1.1): void {
@@ -136,7 +135,7 @@ export class Fx {
     for (let i = 0; i < 46; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 7; this.hard.add(i % 3 ? 0x6b2a12 : 0x9a7a3a, { x, y: 0.8, z, vx: Math.sin(a) * v, vy: 2 + Math.random() * 6, vz: Math.cos(a) * v, s: 0.08 + Math.random() * 0.2, life: 1 + Math.random() }) }
     for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * 5; this.hot.add(i % 2 ? 0xff8a2a : 0xffc860, { x, y: 0.7, z, vx: Math.sin(a) * v, vy: 1 + Math.random() * 3, vz: Math.cos(a) * v, s: 0.16 + Math.random() * 0.24, life: 0.25 + Math.random() * 0.3, g: 1 }, 2) }
     for (let i = 0; i < 6; i++) this.stain(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 0.6 + Math.random() * 0.9, i % 2 ? 0x4a2a08 : 0x2c0505)
-    this.light(x, 1.6, z, 0xff8a3a, 90, 0.35)
+    this.light(x, 1.6, z, 0xff8a3a, 45, 0.35)
     this.ring(x, z, 0xffa040, 3)
   }
 

@@ -1,6 +1,6 @@
 // Everything on screen is built here from lumps, limbs and slabs: no model or texture is downloaded.
 import * as THREE from 'three'
-import { ART } from './art'
+import { NIGHT } from './dusk'
 import { rng } from './map'
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(1, 1, 1)
@@ -133,44 +133,32 @@ float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*vn(p); p=p*2.03+1
 `
 
 const HUE = /* glsl */`
-vec3 pigment(vec3 c, float body, vec3 wp, float grime){
+// Greys, except for the living. After dark the dead are what the brush left white.
+vec3 pigment(vec3 c, float body, float grime){
   float L=dot(c,vec3(.3,.59,.11)), blue=smoothstep(.02,.16,c.b-max(c.r,c.g*.85));
-  if(uStyle<.5){ // oil: broken colour, every patch leans a little warm or cool
-    vec3 j=vec3(vn(wp.xz*3.1+wp.y*4.),vn(wp.xz*3.7+wp.y*5.+9.),vn(wp.xy*4.3+wp.z*2.+21.))-.5;
-    return max(c*(.62+.76*grime)+j*(L*.42+.012),0.);
-  }
-  if(uStyle<1.5){ // ink: greys, except for the living. After dark the dead are what the brush left white.
-    float g=mix(mix(.34,.95,sqrt(L)),mix(.16,.95,sqrt(L)*1.15),body);
-    g=mix(g,mix(.42,.95,sqrt(L)),body*uNight);
-    return mix(vec3(g)*(.88+.24*grime),c*vec3(.8,1.05,1.35),blue);
-  }
-  // gold: flat mineral colours, ground from stone
-  vec3 m=mix(vec3(L),c,1.18)*(.88+.24*grime);
-  return mix(m,vec3(.012,.105,.52)*(.6+L*2.2),blue*.85);
+  float g=mix(mix(.34,.95,sqrt(L)),mix(.16,.95,sqrt(L)*1.15),body);
+  g=mix(g,mix(.42,.95,sqrt(L)),body*uNight);
+  return mix(vec3(g)*(.88+.24*grime),c*vec3(.8,1.05,1.35),blue);
 }
 `
 
-/** Vertex-coloured, painted by the current art, with a glow channel, a flash for when it gets hit, and a fade for the dead. `body` marks the living and the dead apart from the scenery. */
+/** Vertex-coloured, ground down to ink, with a glow channel, a flash for when it gets hit, and a fade for the dead. `body` marks the living and the dead apart from the scenery. */
 export function skinMaterial(flash = { value: 0 }, dead = { value: 0 }, body = 0): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true })
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, ART, { uFlash: flash, uDead: dead, uBody: { value: body } })
+    Object.assign(sh.uniforms, { uNight: NIGHT, uFlash: flash, uDead: dead, uBody: { value: body } })
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow; varying vec3 vL; varying vec3 vWp;')
+      .replace('#include <common>', '#include <common>\nattribute float glow; varying float vGlow; varying vec3 vL;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow; vL = position;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWp = uBodyV>.5 ? position : (modelMatrix*vec4(transformed,1.)).xyz;')
-      .replace('#include <common>', `#include <common>\n#define uBodyV ${body.toFixed(1)}`)
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uFlash, uDead, uBody, uStyle, uNight; varying float vGlow; varying vec3 vL, vWp;' + NOISE + HUE)
+      .replace('#include <common>', '#include <common>\nuniform float uFlash, uDead, uBody, uNight; varying float vGlow; varying vec3 vL;' + NOISE + HUE)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float grime = fbm(vL.xy*3.3+vL.z*2.7);
-        diffuseColor.rgb = mix(pigment(diffuseColor.rgb, uBody, vWp, grime), diffuseColor.rgb, clamp(vGlow,0.,1.));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)))*(uStyle<.5?vec3(.62,.5,.46):vec3(.8)), uDead*.7);`)
+        diffuseColor.rgb = mix(pigment(diffuseColor.rgb, uBody, grime), diffuseColor.rgb, clamp(vGlow,0.,1.));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)))*.8, uDead*.7);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb*vGlow*(1.-uDead) + vec3(1.,.82,.62)*uFlash;`)
       .replace('#include <opaque_fragment>', `
-        float rim = pow(1.-clamp(abs(normal.z),0.,1.),2.2)*clamp(normal.y*.7+.5,0.,1.);
-        if(uStyle<.5) outgoingLight += rim*uBody*(1.-uDead)*mix(vec3(1.,.62,.3),vec3(.35,.62,.78),uNight)*.42;
         // Whoever steps in front of the torch keeps their colours.
         float hotL = max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b)); outgoingLight /= 1.+max(0.,hotL-.7)*uBody*(1.-clamp(vGlow,0.,1.))*.95;
         gl_FragColor = vec4(outgoingLight, .5+.4*uBody); // alpha says what this is: 0 ground, .5 thing, .9 someone, 1 fire`)
@@ -180,70 +168,31 @@ export function skinMaterial(flash = { value: 0 }, dead = { value: 0 }, body = 0
 }
 
 const SOIL = /* glsl */`
-float crack(vec2 p){ vec2 i=floor(p),f=fract(p); float a=9.,b=9.;
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec2 g=vec2(x,y); vec2 o=vec2(h21(i+g),h21(i+g+31.7)); float d=length(g+o-f); if(d<a){b=a;a=d;}else if(d<b)b=d; }
-  return b-a; }
 float road(vec2 p, out float rz){ rz=p.y-floor(p.y/80.+.5)*80.; return 1.-smoothstep(4.2,4.9,abs(rz)+(fbm(p*1.1+5.)-.5)*1.7); }
 float lanes(vec2 p, float rz){ float worn=smoothstep(.36,.56,fbm(p*1.7+3.));
   float mid=(1.-smoothstep(.08,.13,abs(rz)))*smoothstep(0.,.03,fract(p.x/5.))*(1.-smoothstep(.55,.58,fract(p.x/5.)));
   return max(mid,1.-smoothstep(.05,.09,abs(abs(rz)-3.95)))*worn; }
-vec3 oilSoil(vec2 p){
-  float n=fbm(p*.13), s=fbm(vec2(p.x*.55+p.y*.3,p.y*1.9-p.x*.3)), k=fbm(vec2(p.x*2.1-p.y*.8,p.y*5.2)+30.);
-  vec3 c=mix(vec3(.30,.165,.095),vec3(.58,.40,.20),smoothstep(.28,.72,n));
-  c=mix(c,vec3(.50,.25,.15),smoothstep(.52,.74,s)*.5);
-  c=mix(c,vec3(.19,.20,.25),smoothstep(.46,.72,fbm(p*.27+40.))*.72);
-  c=mix(c,vec3(.80,.63,.36),smoothstep(.60,.78,k)*.5);
-  c=mix(c,vec3(.17,.22,.11),smoothstep(.5,.7,fbm(p*.4+80.))*.62);
-  c*=.72+.6*s;
-  float rz, r=road(p,rz);
-  vec3 a=mix(vec3(.085,.075,.105),vec3(.19,.155,.165),smoothstep(.3,.75,fbm(vec2(p.x*.4,p.y*1.6)+9.)));
-  a=mix(a,vec3(.26,.17,.12),smoothstep(.58,.74,k)*.5);
-  a*=1.-.4*(1.-smoothstep(.0,.07,crack(p*.36+fbm(p)*.8)));
-  a=mix(a,mix(vec3(.72,.50,.12),vec3(.66,.60,.50),step(2.,abs(rz))),lanes(p,rz)*.85);
-  return mix(c,a,r*(1.-smoothstep(.52,.7,fbm(p*vec2(.2,.5)+11.))*.85));
-}
-vec3 inkSoil(vec2 p){
+vec3 soil(vec2 p){
   // Mostly paper. A few pale pools, and the road as one pull of a wide, half-dry brush.
   float g=.98-.13*smoothstep(.5,.64,fbm(p*.13+3.))-.10*smoothstep(.56,.62,fbm(p*.3+50.));
   float rz, r=road(p,rz), hair=fbm(vec2(p.x*.05,p.y*2.6)+8.), lift=smoothstep(.5,.66,fbm(vec2(p.x*.12,p.y*1.5)+11.));
   float a=mix(.62,.44,smoothstep(.35,.6,hair)); a=mix(a,.93,lift*.75); a=mix(a,.97,lanes(p,rz));
   return vec3(mix(g,a,r));
 }
-vec3 goldSoil(vec2 p){
-  // Leaf laid by hand, then dunes raised on it in fine ridges, the way a screen painter draws wind.
-  vec2 w=vec2(fbm(p*.09+2.),fbm(p*.09+19.));
-  float f=fbm(p*.10+w*1.6)*15., d=max(fwidth(f),1e-4), ridge=abs(fract(f)-.5), band=floor(f);
-  float line=1.-smoothstep(.0,.05+d,ridge), side=smoothstep(0.,.5,fract(f+.5));
-  float here=smoothstep(.44,.58,fbm(p*.055+70.));
-  float glint=sin(dot(vWv,vec2(.22,.16))+h21(vec2(band,3.))*6.)*.5+.5, leaf=fbm(p*.7+30.);
-  vec3 c=mix(vec3(.50,.27,.055),vec3(.96,.62,.17),glint*.4+leaf*.62);
-  c*=1.+here*(side-.5)*.34;
-  c=mix(c,vec3(1.35,1.02,.45),line*here*.8);
-  float worn=smoothstep(.6,.74,fbm(p*.8+20.)); c=mix(c,vec3(.36,.10,.045),worn*.55); // red clay under the leaf
-  c*=.92+.16*fbm(p*4.);
-  vec3 s=mix(vec3(.055,.085,.15),vec3(.22,.29,.41),glint*.35+leaf*.6); s*=1.+here*(side-.5)*.3; s=mix(s,vec3(.62,.72,.84),line*here*.55); s=mix(s,vec3(.03,.032,.055),worn*.6);
-  c=mix(c,s,uNight*.9);
-  float rz, r=road(p,rz);
-  vec3 a=mix(vec3(.014,.018,.034),vec3(.045,.05,.08),fbm(p*.6)); // lacquer, dusted with gold
-  float dust=smoothstep(.66,.8,vn(p*15.))*smoothstep(.4,.66,fbm(p*.4+60.)); a=mix(a,mix(vec3(.95,.66,.22),vec3(.4,.46,.55),uNight),dust*.75);
-  a=mix(a,mix(vec3(.95,.70,.28),vec3(.62,.68,.74),uNight),lanes(p,rz)*.95);
-  return mix(c,a,smoothstep(.35,.65,r));
-}
 `
 
-/** The ground of the current art, painted from world coordinates so it never repeats or ends. */
+/** The ground, painted from world coordinates so it never repeats or ends. */
 export function groundMaterial(): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial({ color: 0xffffff })
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, ART)
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vW, vWv;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix*vec4(position,1.)).xz; vWv = vW-cameraPosition.xz;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix*vec4(position,1.)).xz;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uStyle, uNight; varying vec2 vW, vWv;' + NOISE + SOIL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = uStyle<.5 ? oilSoil(vW) : uStyle<1.5 ? inkSoil(vW) : goldSoil(vW);')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vW;' + NOISE + SOIL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = soil(vW);')
       .replace('#include <opaque_fragment>', 'gl_FragColor = vec4(outgoingLight, 0.);')
   }
-  m.customProgramCacheKey = () => 'ground-art'
+  m.customProgramCacheKey = () => 'ground'
   return m
 }

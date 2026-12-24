@@ -1,6 +1,6 @@
-// Camera, light and ground. What the picture is made of (oil, ink, gold leaf) lives in post.ts and art.ts.
+// Camera, light and ground. How the picture gets painted lives in post.ts, the light in dusk.ts.
 import * as THREE from 'three'
-import { ART, artNow, SKIES } from './art'
+import { NIGHT, SKY } from './dusk'
 import { groundMaterial, skinMaterial } from './geo'
 import { chunkAt, chunkOf } from './map'
 import { Painter } from './post'
@@ -29,7 +29,7 @@ export class Stage {
   private ground: THREE.Mesh
   private chunks = new Map<string, THREE.Mesh | null>()
   private chunkMat = skinMaterial()
-  readonly painter = new Painter(FAR - 1)
+  readonly painter = new Painter()
   /** How many rows of pixels get painted; a weak machine paints fewer. */
   lines = 900
   shake = 0
@@ -57,7 +57,7 @@ export class Stage {
     this.torch.shadow.camera.near = 0.4
     this.torch.shadow.bias = -0.002
     this.scene.add(s, s.target, this.hemi, this.torch, this.torch.target)
-    for (let i = 0; i < 3; i++) { const p = new THREE.PointLight(0xffb45e, 0, 9, 1.4); this.flashes.push(p); this.scene.add(p) }
+    for (let i = 0; i < 3; i++) { const p = new THREE.PointLight(0xffffff, 0, 9, 1.4); this.flashes.push(p); this.scene.add(p) }
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), groundMaterial())
     this.ground.receiveShadow = true
     this.ground.frustumCulled = false
@@ -94,26 +94,23 @@ export class Stage {
   }
 
   private light(t: number): void {
-    const S = SKIES[artNow()]
+    const S = SKY
     let i = 0
     while (i < S.length - 2 && t > S[i + 1]!.at) i++
     const a = S[i]!, b = S[i + 1]!, k = ease((t - a.at) / (b.at - a.at)), moon = i === 2 ? k : i > 2 ? 1 : 0
-    this.sun.color.lerpColors(a.sun, b.sun, k)
     // Between sunset and moonrise the light dips almost to nothing, and that hides the shadows changing sides.
     const dip = i === 2 ? Math.abs(1 - 2 * k) : 1
-    this.sun.intensity = lerp(a.power, b.power, k) * dip
+    this.sun.intensity = lerp(a.sun, b.sun, k) * dip
     const az = AZ + (moon > 0.5 ? -0.9 : 1.95), el = moon > 0.5 ? 0.62 : lerp(a.high, Math.min(b.high, a.high), k)
     const dx = Math.sin(az) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(az) * Math.cos(el)
     // Steps of whole shadow texels, or the shadows would crawl as the camera moves.
     const q = 38 / 2048, cx = Math.round(this.eye.x / q) * q, cz = Math.round(this.eye.z / q) * q
     this.sun.target.position.set(cx, 0, cz)
     this.sun.position.set(cx + dx * 50, dy * 50, cz + dz * 50)
-    this.hemi.color.lerpColors(a.sky, b.sky, k)
     this.hemi.groundColor.lerpColors(a.land, b.land, k)
-    this.hemi.intensity = lerp(a.fill, b.fill, k)
+    this.hemi.intensity = lerp(a.fill, b.fill, k) + (1 - dip) * 0.85 // the sky keeps the page readable while there is neither sun nor moon
     this.night = ease((t - 52) / 32)
-    ART.uNight.value = this.night
-    ;(this.painter.u['uTint']!.value as THREE.Color).lerpColors(a.tint, b.tint, k)
+    NIGHT.value = this.night
   }
 
   private world(): void {
@@ -155,7 +152,6 @@ export class Stage {
     // Where the ground sits under the glass: paper, leaf and brush marks travel with it.
     ;(q['uPan']!.value as THREE.Vector2).set(Math.round((u + su) / this.texel), Math.round((v + sv) / this.texel))
     q['uHurt']!.value = this.hurt
-    q['uTime']!.value = now
     q['uFlat']!.value = this.flat
     this.painter.paintOver(this.renderer)
   }

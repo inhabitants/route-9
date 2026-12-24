@@ -1,8 +1,8 @@
 // The pause: three cards, one choice. Gun cards carry a painted portrait of whoever holds that gun.
 import * as THREE from 'three'
-import { ART, artNow } from './art'
 import { Body } from './bodies'
 import { CAST } from './cast'
+import { NIGHT } from './dusk'
 import { groundMaterial } from './geo'
 import type { Perk, PerkId, Taken } from './perks'
 import { Painter } from './post'
@@ -82,16 +82,16 @@ export class Cards {
     if (left <= 0) this.take(this.choice)
   }
 
-  /** A head and shoulders in whatever the game is painted with. Made once per person per art. */
+  /** A head and shoulders, in the same ink as the game. Made once per person. */
   face(cls: Cls): string {
-    const art = artNow(), key = art + cls, seen = this.faces.get(key)
+    const seen = this.faces.get(cls)
     if (seen) return seen
     const W = 480, H = 400, r = this.renderer, c = CAST[cls], top = c.shape.leg + c.shape.torso + c.shape.neck
-    if (!this.painter) { this.painter = new Painter(20); this.painter.resize(W, H, 0.62) }
+    if (!this.painter) { this.painter = new Painter(); this.painter.resize(W, H, 0.62) }
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, W / H, 0.5, 20), body = new Body('person', cls, 0)
     body.pose(0, { speed: 0, aim: 0.35, kick: 0, cower: 0, fall: 0 })
     body.root.rotation.y = -0.42
-    const key1 = new THREE.DirectionalLight(art === 'oil' ? 0xffb070 : 0xffffff, art === 'ink' ? 3.4 : 4.4)
+    const key1 = new THREE.DirectionalLight(0xffffff, 3.4)
     key1.position.set(-3, 3, 3)
     // Behind them, the same ground they walk on, tipped up like a painted backdrop.
     const back = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(-0.6), groundMaterial())
@@ -103,19 +103,19 @@ export class Cards {
     key1.position.z += 22
     key1.position.x += at
     key1.position.y += top
-    scene.add(back, key1.target, body.root, key1, new THREE.HemisphereLight(art === 'oil' ? 0x7f86d8 : 0xffffff, 0x6a4a3a, art === 'ink' ? 1 : 1.7))
+    scene.add(back, key1.target, body.root, key1, new THREE.HemisphereLight(0xffffff, 0x9a948a, 1))
     cam.position.set(at, top + 0.5, 26.3)
     cam.lookAt(at, top + 0.02, 22)
     const out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false })
     const was = r.getClearColor(new THREE.Color()), wasA = r.getClearAlpha()
-    const night = ART.uNight.value
-    ART.uNight.value = 0
+    const night = NIGHT.value
+    NIGHT.value = 0
     r.setRenderTarget(this.painter.scenery)
     r.setClearColor(0x000000, 0)
     r.clear()
     r.render(scene, cam)
     this.painter.paintOver(r, out)
-    ART.uNight.value = night
+    NIGHT.value = night
     const px = new Uint8Array(W * H * 4)
     r.readRenderTargetPixels(out, 0, 0, W, H, px)
     r.setClearColor(was, wasA)
@@ -130,7 +130,7 @@ export class Cards {
     back.geometry.dispose()
     back.material.dispose()
     const url = can.toDataURL('image/webp', 0.9)
-    this.faces.set(key, url)
+    this.faces.set(cls, url)
     return url
   }
 }

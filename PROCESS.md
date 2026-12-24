@@ -40,3 +40,13 @@ Bots at the end of the day (24 runs each):
 - **Cost:** about 12 ms a frame at 1280x720 in the busiest moment, on an RTX 3070. A slower machine paints fewer rows.
 
 **Not known yet:** how it runs on a real tablet or phone.
+
+## 24 December 2026, evening: ink
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **The choice:** the person directing looked at the three styles side by side and picked ink. Oil and gold leaf are gone from the code.
+- **What the choice means:** the world is paper and soot. Colour is kept for the squad and whatever helps them (blue), and for blood and fire (red).
+- **Night:** it was too black, so it is now one thin indigo wash. The dead stay pale, which makes them easier to spot after dark than at noon. The seconds between sunset and moonrise are lighter too.
+- **Screens:** opening, cards and ending were still drawn for the old dark look. By day they are now ink on paper, by night paper on ink. Portraits on the cards use the same ink as the game.
+- **Rules:** untouched, so the bot table above still holds.
+- **Cost:** about 14 ms a frame at 1280x720 in a busy night scene, same machine.
