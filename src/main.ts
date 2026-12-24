@@ -103,7 +103,7 @@ function play(): void {
 
   // ---------- signs at the edge of the screen ----------
   const mark = (html: string, cls = '') => { const d = document.createElement('div'); d.className = 'mark ' + cls; d.innerHTML = html; d.hidden = true; $('marks').append(d); return d }
-  const ARROW = '<svg viewBox="0 0 30 30"><path d="M28 15 8 27l4-12L8 3Z" fill="#4fb2ff" stroke="#f2f5f7" stroke-width="2"/></svg><span></span>'
+  const ARROW = '<svg viewBox="0 0 30 30"><path d="M29 15 2 25l6-10L2 5Z" fill="#4fb2ff" stroke="#f2f5f7" stroke-width="2"/></svg><span></span>'
   const lostMark = mark(ARROW), busMark = mark(ARROW), campMark = mark('', 'camp')
   function point(d: HTMLElement, x: number, z: number, text: string): void {
     const s = stage.toScreen(x, 1, z), W = innerWidth, H = innerHeight, m = 54, bottom = H - 120
