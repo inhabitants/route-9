@@ -1,12 +1,13 @@
-// The pause: three cards, one choice. Gun cards carry a painted portrait of whoever holds that gun.
+// The pause: three cards, one choice. Gun cards carry a portrait of whoever holds that gun, taken in the game.
 import * as THREE from 'three'
 import { Body } from './bodies'
 import { CAST } from './cast'
-import { groundMaterial } from './geo'
+import { Glass } from './glass'
+import { AIR } from './look'
+import { model } from './models'
 import type { Perk, PerkId, Taken } from './perks'
-import { Painter } from './post'
 import type { Cls } from './sim'
-import { SKIES, TONE, toneNow } from './tones'
+import { skyAt } from './stage'
 
 /** Seconds before the marked card is taken for you: on an event floor people walk away. */
 const PATIENCE = 10
@@ -29,7 +30,6 @@ export class Cards {
   /** Wall-clock second the cards went up: the wait must not stretch on a slow machine. */
   private since = 0
   private faces = new Map<string, string>()
-  private painter: Painter | null = null
 
   constructor(private el: HTMLElement, private renderer: THREE.WebGLRenderer, private done: (i: number) => void) {
     addEventListener('keydown', e => {
@@ -82,55 +82,49 @@ export class Cards {
     if (left <= 0) this.take(this.choice)
   }
 
-  /** A head and shoulders, painted like the game. Made once per person per tone. */
+  /** Head and shoulders in the light of the first minute. Taken once per person. */
   face(cls: Cls): string {
-    const tone = toneNow(), name = tone + cls, sky = SKIES[tone][0]!, seen = this.faces.get(name)
+    const seen = this.faces.get(cls)
     if (seen) return seen
-    const W = 480, H = 400, r = this.renderer, c = CAST[cls], top = c.shape.leg + c.shape.torso + c.shape.neck
-    if (!this.painter) { this.painter = new Painter(); this.painter.resize(W, H, 0.62) }
-    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, W / H, 0.5, 20), body = new Body('person', cls, 0)
-    body.pose(0, { speed: 0, aim: 0.35, kick: 0, cower: 0, fall: 0 })
-    body.root.rotation.y = -0.42
-    const key1 = new THREE.DirectionalLight(sky.sun, sky.power)
-    key1.position.set(-3, 3, 3)
-    // Behind them, the same ground they walk on, tipped up like a painted backdrop.
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(14, 14).rotateX(-0.6), groundMaterial())
-    back.position.set(9 + top * 7, top, 19)
-    const at = back.position.x
-    body.root.position.x = cam.position.x = at
-    body.root.position.z = 22 // well off the road
-    key1.target.position.set(at, top, 22)
-    key1.position.z += 22
-    key1.position.x += at
-    key1.position.y += top
-    scene.add(back, key1.target, body.root, key1, new THREE.HemisphereLight(sky.sky, sky.land, sky.fill))
-    cam.position.set(at, top + 0.5, 26.3)
-    cam.lookAt(at, top + 0.02, 22)
-    const out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false })
-    const was = r.getClearColor(new THREE.Color()), wasA = r.getClearAlpha()
-    const late = TONE.uLate.value
-    TONE.uLate.value = 0
-    r.setRenderTarget(this.painter.scenery)
-    r.setClearColor(0x000000, 0)
+    const W = 520, H = 440, r = this.renderer, top = model(CAST[cls].body).hi[1], glass = new Glass()
+    glass.resize(W, H)
+    const keep = { haze: AIR.uHaze.value.clone(), tint: AIR.uSunTint.value.clone(), view: AIR.uSunView.value.clone(), late: AIR.uLate.value, far: AIR.uFar.value }
+    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(22, W / H, 0.5, 60), body = new Body('person', cls, 0), sun = new THREE.DirectionalLight(), hemi = new THREE.HemisphereLight()
+    for (let i = 0; i < 30; i++) body.pose(0, { speed: 0, aim: 0.55 })
+    body.root.rotation.y = -0.5
+    skyAt(30, sun, hemi)
+    const from = new THREE.Vector3(2.4, 2.6, 1.4), fill = new THREE.DirectionalLight(0xffe9cf, 1.5)
+    sun.position.copy(from)
+    fill.position.set(-2, 1.4, 4)
+    // Late sky behind them, brightest where the sun is.
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vUv; void main(){ vec2 p=(vUv-.5)*vec2(3.2,1.8)*1.6; vec3 c=mix(vec3(1.,.60,.34),vec3(.42,.62,.86),smoothstep(-.9,.9,p.y-p.x*.25)); c+=vec3(1.,.72,.38)*.75*exp(-3.*distance(p,vec2(.75,.35))); gl_FragColor=vec4(c*.82,1.); }' }))
+    back.position.set(0, top - 0.3, -8)
+    scene.add(back, body.root, sun, hemi, fill)
+    cam.position.set(0, top + 0.1, 3.15)
+    cam.lookAt(0, top - 0.34, 0)
+    cam.updateMatrixWorld()
+    AIR.uSunView.value.copy(from).normalize().transformDirection(cam.matrixWorldInverse)
+    AIR.uFar.value = 99
+    const out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }), px = new Uint8Array(W * H * 4)
+    r.setRenderTarget(glass.scenery)
     r.clear()
     r.render(scene, cam)
-    this.painter.paintOver(r, out)
-    TONE.uLate.value = late
-    const px = new Uint8Array(W * H * 4)
+    glass.finish(r, out)
     r.readRenderTargetPixels(out, 0, 0, W, H, px)
-    r.setClearColor(was, wasA)
     r.setRenderTarget(null)
+    AIR.uHaze.value.copy(keep.haze); AIR.uSunTint.value.copy(keep.tint); AIR.uSunView.value.copy(keep.view); AIR.uLate.value = keep.late; AIR.uFar.value = keep.far
     const can = document.createElement('canvas')
     can.width = W; can.height = H
     const g = can.getContext('2d')!, im = g.createImageData(W, H)
     for (let y = 0; y < H; y++) im.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4)
     g.putImageData(im, 0, 0)
     out.dispose()
+    glass.dispose()
     body.dispose()
     back.geometry.dispose()
     back.material.dispose()
     const url = can.toDataURL('image/webp', 0.9)
-    this.faces.set(name, url)
+    this.faces.set(cls, url)
     return url
   }
 }

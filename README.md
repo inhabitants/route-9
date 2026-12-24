@@ -30,7 +30,7 @@ npm run build    # one self-contained dist/index.html
 npm run check    # four kinds of bot play the game and print how hard it is
 ```
 
-Built with three.js, TypeScript and Vite. Every model, texture and sound is made in code; the only outside asset is the Barlow Condensed typeface (SIL Open Font License).
+Built with three.js, TypeScript and Vite. The people, the dead and the heavy props are 3D models generated in Tripo from our own pictures (see `models/README.md`). Signs, grass, effects and every sound are made in code. The typeface is Barlow Condensed (SIL Open Font License).
 
 ## Where things are
 
@@ -39,9 +39,11 @@ Built with three.js, TypeScript and Vite. Every model, texture and sound is made
 | `src/sim.ts` | All the rules, no drawing. Same seed, same run. |
 | `src/map.ts` | The endless world as data |
 | `src/bodies.ts`, `src/props.ts` | People, the dead, cars, signs, the bus |
-| `src/stage.ts` | Camera, dusk light, the ground |
-| `src/post.ts`, `src/tones.ts` | The painting itself, in oil, and three bright tones for it (`?tone=`, or P while playing) |
-| `src/cast.ts` | The five people: body, clothes, walk, voice |
+| `src/stage.ts` | Camera, sun, who the grass bends for |
+| `src/look.ts`, `src/grass.ts` | The colours of the afternoon, every surface, the ground and what grows on it |
+| `src/glass.ts` | The last touch: glow and film |
+| `src/models.ts`, `src/pack/` | The 3D models, packed small |
+| `src/cast.ts` | The five people: walk, voice, how they hold a gun |
 | `src/perks.ts`, `src/cards.ts` | The pause with three upgrades: rules, then screen |
 | `src/sound.ts` | Every sound, synthesised |
 | `check/bots.ts` | The difficulty check |

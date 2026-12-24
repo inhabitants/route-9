@@ -9,42 +9,44 @@ import { Body } from './bodies'
 import { Cards } from './cards'
 import { CAST } from './cast'
 import { Fx } from './fx'
-import { skinMaterial } from './geo'
+import { paintMaterial } from './look'
+import { loadModels } from './models'
 import { Hands } from './input'
-import { busGeometry, campGeometry, itemGeometry } from './props'
+import { busModel, campModel, cellGeometry, medMesh, shadeMaterial } from './props'
 import { angle, pilot, RULES, Sim, type Cls, type Ev, type Input, ZED, type Zed } from './sim'
 import { Sound } from './sound'
-import { Stage } from './stage'
-import { setTone, TONES, toneNow, type Tone } from './tones'
+import { Stage, VIEW } from './stage'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const COUNT = ['Nobody', 'You', 'Two', 'Three', 'Four', 'All five']
 const STEP = 1 / 60
 
 if (new URLSearchParams(location.search).has('board')) board.showBoard($('board'))
-else play()
+else void loadModels().then(play)
 
 function play(): void {
-  setTone((new URLSearchParams(location.search).get('tone') ?? 'meadow') as Tone)
   const stage = new Stage($<HTMLCanvasElement>('view'))
   const fx = new Fx(stage.scene, stage.flashes)
   const sound = new Sound()
-  const props = skinMaterial()
+  const props = paintMaterial()
 
   // ---------- things that are always there ----------
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.62, 26).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4fb2ff, transparent: true, opacity: 0.85, depthWrite: false }))
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4fb2ff, transparent: true, opacity: 0.85, depthWrite: false }))
   // A dimmer disc under each of the others: in a crowd you can still count who is yours.
-  const discs = new THREE.InstancedMesh(new THREE.RingGeometry(0.3, 0.42, 18).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4fb2ff, transparent: true, opacity: 0.5, depthWrite: false }), RULES.teamMax)
+  const discs = new THREE.InstancedMesh(new THREE.RingGeometry(0.4, 0.45, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4fb2ff, transparent: true, opacity: 0.5, depthWrite: false }), RULES.teamMax)
   discs.frustumCulled = false
-  const busMesh = new THREE.Mesh(busGeometry(), props)
-  busMesh.castShadow = busMesh.receiveShadow = true
+  const bus = busModel(), busMesh = bus.root
   const doors = [-1, 1].map(s => { const m = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3aa6ff, transparent: true, opacity: 0.3, depthWrite: false })); m.userData['s'] = s; return m })
-  const campMesh = new THREE.Mesh(campGeometry(), props)
-  campMesh.castShadow = campMesh.receiveShadow = true
-  const cells = new THREE.InstancedMesh(itemGeometry('cell'), props, 160), meds = new THREE.InstancedMesh(itemGeometry('med'), props, 16)
-  cells.frustumCulled = meds.frustumCulled = false
-  const flareLight = new THREE.PointLight(0x3aa6ff, 0, 8, 1.2), busLight = new THREE.PointLight(0x9fd0ff, 0, 18, 1.1)
-  stage.scene.add(ring, discs, busMesh, ...doors, campMesh, cells, meds, flareLight, busLight)
+  const campMesh = campModel()
+  const cells = new THREE.InstancedMesh(cellGeometry(), props, 160), meds = medMesh(16)
+  cells.frustumCulled = false
+  // Everybody presses on the ground a little.
+  const feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), shadeMaterial(0.42), 90)
+  feet.frustumCulled = false
+  feet.renderOrder = 1
+  ring.renderOrder = discs.renderOrder = 2
+  const flareLight = new THREE.PointLight(0x3aa6ff, 0, 8, 1.2), busLight = new THREE.PointLight(0xfff0d0, 0, 12, 1.2)
+  stage.scene.add(ring, discs, busMesh, ...doors, campMesh, cells, meds, feet, flareLight, busLight)
 
   // ---------- the run ----------
   let sim = new Sim(9), demo = true, plate = '', endAt = 0, clock = 0, acc = 0, stop = 0, slow = 0, groanAt = 0, liveAt = 0, busted = false
@@ -80,7 +82,7 @@ function play(): void {
     sound.wake()
     if (demo || (endAt && clock - endAt > 1.3)) start(false)
   })
-  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle(); if (e.code === 'KeyP') setTone(TONES[(TONES.indexOf(toneNow()) + 1) % TONES.length]!) })
+  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle() })
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
@@ -147,6 +149,14 @@ function play(): void {
   }
 
   // ---------- what happened this step ----------
+  const mouth = new THREE.Vector3()
+  let hand = false
+  /** The bullet leaves the gun you can see, and with two guns they take turns. */
+  function shooter(e: Extract<Ev, { type: 'shot' }>): void {
+    const b = people.get(e.id)
+    hand = !hand
+    if (b) b.muzzle(mouth, hand); else mouth.set(e.x, 1.3, e.z)
+  }
   const pan = (x: number, z: number) => Math.max(-0.8, Math.min(0.8, ((x - stage.eye.x) * stage.right.x + (z - stage.eye.z) * stage.right.z) / 11))
   function react(e: Ev): void {
     const quiet = demo
@@ -163,7 +173,8 @@ function play(): void {
         break
       }
       case 'shot':
-        fx.shot(e.x, e.z, e.tx, e.tz, e.cls === 'shotgun' || e.cls === 'rifle' ? 1.35 : e.cls === 'smg' ? 0.75 : 1)
+        shooter(e)
+        fx.shot(mouth, e.tx, e.tz, e.cls === 'shotgun' || e.cls === 'rifle' ? 1.35 : e.cls === 'smg' ? 0.75 : 1)
         kick.set(e.id, 1)
         if (!quiet) sound.shot(e.cls, pan(e.x, e.z))
         if (e.cls === 'shotgun') stage.shake = Math.max(stage.shake, 0.2)
@@ -234,7 +245,7 @@ function play(): void {
 
   // ---------- one frame ----------
   function place(dt: number): void {
-    const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), big = new THREE.Vector3(1.5, 1.5, 1.5), one = new THREE.Vector3(1.1, 1.1, 1.1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+    const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), big = new THREE.Vector3(1.5, 1.5, 1.5), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
     for (const p of [...sim.team, ...sim.lost, ...sim.fallen]) {
       let b = people.get(p.id)
       if (!b) { b = new Body('person', p.cls, 0); people.set(p.id, b); klass.set(p.id, p.cls); stage.scene.add(b.root); b.root.rotation.y = p.face }
@@ -243,6 +254,7 @@ function play(): void {
       const k = Math.max(0, (kick.get(p.id) ?? 0) - dt * 9)
       kick.set(p.id, k)
       b.flash.value = Math.max(0, b.flash.value - dt * 6)
+      b.twin = p.cls === 'pistol' && !!sim.taken.both
       b.pose(dt, { speed: p.state === 'team' ? Math.hypot(p.vx, p.vz) : 0, aim: p.state === 'team' ? Math.min(1, p.aim * 5) : 0, kick: k, cower: p.state === 'lost' ? 1 : 0, fall: p.state === 'down' ? Math.min(1, p.t * 2.4) : 0 })
       if (p.state === 'team' && Math.hypot(p.vx, p.vz) > 2 && Math.random() < dt * 5) fx.dust(p.x, p.z)
     }
@@ -286,15 +298,24 @@ function play(): void {
     for (let i = 1; i < sim.team.length; i++) discs.setMatrixAt(i - 1, M4.makeTranslation(sim.team[i]!.x, 0.035, sim.team[i]!.z))
     discs.instanceMatrix.needsUpdate = true
 
+    let nf = 0
+    const foot = (x: number, z: number, r: number) => { if (nf < 90) feet.setMatrixAt(nf++, M4.compose(v.set(x, 0.025, z), q.identity(), new THREE.Vector3(r, 1, r))) }
+    for (const p of [...sim.team, ...sim.lost]) foot(p.x, p.z, p.cls === 'shotgun' ? 0.75 : 0.55)
+    for (const z of sim.zeds) foot(z.x, z.z, z.kind === 'heap' ? 2 : z.kind === 'bloat' ? 0.95 : z.kind === 'stilt' ? 0.8 : 0.55)
+    feet.count = nf
+    feet.instanceMatrix.needsUpdate = true
+    stage.crowd(endAt && sim.over === 'out' ? [] : sim.team, sim.zeds.map(z => ({ x: z.x, z: z.z, r: z.kind === 'heap' ? 2.2 : 0.75 })))
+
     const lost = sim.lost[0]
     flareLight.intensity = lost ? 4.5 + Math.sin(clock * 23) * 1.2 : 0
     if (lost) { flareLight.position.set(lost.x + 0.4, 0.7, lost.z + 0.3); if (Math.random() < dt * 26) fx.flare(lost.x, lost.z); point(lostMark, lost.x, lost.z, `${Math.round(Math.hypot(lost.x - L.x, lost.z - L.z))} m`) } else lostMark.hidden = true
 
     const b = sim.bus
     busMesh.visible = !!b
-    busLight.intensity = b ? 40 : 0
+    busLight.intensity = b ? 7 : 0
     doors.forEach(d => { d.visible = b?.state === 'waiting'; if (b) d.position.set(b.x, 0.03, b.z + (d.userData['s'] as number) * 2.2); (d.material as THREE.MeshBasicMaterial).opacity = 0.22 + Math.sin(clock * 6) * 0.12 })
     if (b) {
+      bus.body.rotation.y = b.dir > 0 ? 0 : Math.PI
       busMesh.position.set(b.x, b.state === 'waiting' ? Math.sin(clock * 30) * 0.006 : Math.abs(Math.sin(clock * 11)) * 0.05, b.z)
       busLight.position.set(b.x - b.dir * -5.6, 1.4, b.z)
       if (b.state !== 'leaving') point(busMark, b.x, b.z, 'Bus')
@@ -374,7 +395,7 @@ function play(): void {
     if (n < 90) return
     const avg = sum / n
     sum = n = 0
-    if (avg > 24 && stage.lines > 420) { stage.lines -= 120; stage.resize() }
+    if (avg > 24) stage.ease()
   }
   function frame(now: number): void {
     requestAnimationFrame(frame)
@@ -386,12 +407,18 @@ function play(): void {
     stage.render(sim.t, dt)
   }
 
+  // Everything that would stutter the first time it shows up shows up once, before anyone is looking.
   start(true)
+  const warm = (['heap', 'bloat', 'person'] as const).map((k, i) => { const b = new Body(k, 'pistol', i); b.root.position.set(i * 3, 0, 3); stage.scene.add(b.root); return b })
+  busMesh.visible = campMesh.visible = true
+  stage.render(0, 0)
+  for (const b of warm) b.root.visible = false // kept, so their shaders stay
+  for (const c of Object.keys(CAST) as Cls[]) cards.face(c)
   requestAnimationFrame(frame)
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.
   Object.assign(window, { r9: {
-    stage, fx, sound, setTone, get sim() { return sim }, start,
+    stage, fx, sound, people, zeds, VIEW, get sim() { return sim }, start,
     cards,
     skip(seconds: number, drive = true) {
       const was = demo

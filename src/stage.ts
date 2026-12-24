@@ -1,42 +1,65 @@
-// Camera, light and ground. How the picture gets painted lives in post.ts, the light in tones.ts.
+// Camera, light and ground. The colours of the day live in look.ts.
 import * as THREE from 'three'
-import { groundMaterial, skinMaterial } from './geo'
-import { chunkAt, chunkOf } from './map'
-import { Painter } from './post'
-import { chunkGeometry } from './props'
-import { SKIES, TONE, toneNow } from './tones'
+import { Glass } from './glass'
+import { Grass } from './grass'
+import { AIR, groundMaterial, paintMaterial, SKY, TEAM, WHO } from './look'
+import { chunkAt, chunkOf, type Chunk } from './map'
+import { texture } from './models'
+import { chunkGeometry, Scenery } from './props'
 
-const AZ = 0.52, EL = 0.66 // an uneven, three-quarter view: 30 degrees one way, 60 the other
-const FAR = 150, DIST = 70
-export const VIEW = { height: 13.5, minWidth: 11.5 }
+const AZ = 0.52, EL = 0.70 // an uneven, three-quarter view: 30 degrees one way, 60 the other
+const LENS = 24 // a long lens: nearly a map, but near things still pass faster than far ones
+export const SUN = AZ + 2.05 // ahead and to one side: everyone gets a bright edge and a long shadow towards you
+export const VIEW = { height: 12.8, minWidth: 11 }
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const ease = (v: number) => { const k = clamp01(v); return k * k * (3 - 2 * k) }
 
+/** What the sky is doing at second `t`. */
+export function skyAt(t: number, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight): number {
+  let i = 0
+  while (i < SKY.length - 2 && t > SKY[i + 1]!.at) i++
+  const a = SKY[i]!, b = SKY[i + 1]!, k = ease((t - a.at) / (b.at - a.at))
+  sun.color.lerpColors(a.sun, b.sun, k)
+  sun.intensity = lerp(a.power, b.power, k)
+  hemi.color.lerpColors(a.sky, b.sky, k)
+  hemi.groundColor.lerpColors(a.land, b.land, k)
+  hemi.intensity = lerp(a.fill, b.fill, k)
+  AIR.uHaze.value.lerpColors(a.haze, b.haze, k)
+  AIR.uSunTint.value.copy(sun.color).multiplyScalar(sun.intensity * 0.5)
+  AIR.uLate.value = ease((t - 40) / 60)
+  return lerp(a.high, b.high, k)
+}
+
 export class Stage {
   readonly scene = new THREE.Scene()
   readonly renderer: THREE.WebGLRenderer
-  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, FAR)
+  readonly camera = new THREE.PerspectiveCamera(LENS, 1, 4, 220)
   readonly eye = new THREE.Vector3()
   readonly right = new THREE.Vector3(Math.cos(AZ), 0, -Math.sin(AZ))
   readonly ahead = new THREE.Vector3(-Math.sin(AZ), 0, -Math.cos(AZ))
   private back = new THREE.Vector3(Math.sin(AZ) * Math.cos(EL), Math.sin(EL), Math.cos(AZ) * Math.cos(EL))
   private sun = new THREE.DirectionalLight(0xffffff, 3)
   private hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1)
+  /** What the bright ground throws back at whoever faces us. */
+  private fill = new THREE.DirectionalLight(0xffecd8, 1.5)
   readonly flashes: THREE.PointLight[] = []
   private ground: THREE.Mesh
-  private chunks = new Map<string, THREE.Mesh | null>()
-  private chunkMat = skinMaterial()
-  readonly painter = new Painter()
-  /** How many rows of pixels get painted; a weak machine paints fewer. */
-  lines = 900
+  private grass = new Grass()
+  private scenery = new Scenery()
+  private chunks = new Map<string, { c: Chunk; mesh: THREE.Mesh | null }>()
+  private chunkMat = paintMaterial()
+  private motes: THREE.Points
+  readonly glass = new Glass()
+  /** How many rows of pixels get drawn; a weak machine draws fewer. */
+  lines = 1080
   shake = 0
   hurt = 0
   flat = 0
   w = 1
   h = 1
-  private texel = 0.03
+  private far = 32
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
@@ -47,16 +70,28 @@ export class Stage {
     const s = this.sun
     s.castShadow = true
     s.shadow.mapSize.set(2048, 2048)
-    Object.assign(s.shadow.camera, { left: -19, right: 19, top: 19, bottom: -19, near: 1, far: 110 })
-    s.shadow.bias = -0.0006
-    s.shadow.normalBias = 0.03
-    this.scene.add(s, s.target, this.hemi)
+    Object.assign(s.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 140 })
+    s.shadow.bias = -0.0005
+    s.shadow.normalBias = 0.035
+    s.shadow.radius = 2.5
+    this.fill.position.copy(this.back).setY(0.45)
+    this.scene.add(s, s.target, this.hemi, this.fill)
     for (let i = 0; i < 3; i++) { const p = new THREE.PointLight(0xffffff, 0, 9, 1.4); this.flashes.push(p); this.scene.add(p) }
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), groundMaterial())
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(190, 190).rotateX(-Math.PI / 2), groundMaterial(texture('ground-soil'), texture('ground-meadow'), texture('ground-asphalt')))
     this.ground.receiveShadow = true
     this.ground.frustumCulled = false
-    this.scene.add(this.ground)
+    this.motes = motes()
+    this.scene.add(this.ground, this.grass.group, this.scenery.group, this.motes)
     this.resize()
+  }
+
+  /** A weak machine draws fewer pixels and grows less grass. False when there is nothing left to give up. */
+  ease(): boolean {
+    if (this.lines <= 480) return false
+    this.lines -= 150
+    this.grass.thin(Math.max(0.25, (this.lines - 330) / 750))
+    this.resize()
+    return true
   }
 
   resize(): void {
@@ -70,10 +105,12 @@ export class Stage {
     this.renderer.setSize(this.w, this.h, false)
     this.canvas.style.width = `${innerWidth}px`
     this.canvas.style.height = `${innerHeight}px`
-    this.painter.resize(this.w, this.h, this.h * VIEW.height / high / 860)
-    this.texel = high / this.h
-    Object.assign(this.camera, { top: high / 2, bottom: -high / 2, left: -high * aspect / 2, right: high * aspect / 2 })
+    this.glass.resize(this.w, this.h)
+    this.far = high / 2 / Math.tan(LENS / 2 * Math.PI / 180)
+    this.camera.aspect = aspect
+    this.camera.far = this.far + 150
     this.camera.updateProjectionMatrix()
+    AIR.uFar.value = this.far
   }
 
   /** Screen direction (x right, y up) to ground direction. */
@@ -87,40 +124,47 @@ export class Stage {
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }
   }
 
+  /** Who the grass bends for, and who the trees get out of the way for. */
+  crowd(team: { x: number; z: number }[], others: { x: number; z: number; r: number }[]): void {
+    const v = new THREE.Vector3(), px = this.h / (2 * Math.tan(LENS / 2 * Math.PI / 180))
+    AIR.uSee.value.forEach((s, i) => {
+      const p = team[i]
+      if (!p || i >= TEAM) { s.set(0, 0, 0, 0); return }
+      v.set(p.x, 1, p.z)
+      const d = v.distanceTo(this.camera.position)
+      v.project(this.camera)
+      s.set((v.x + 1) / 2 * this.w, (v.y + 1) / 2 * this.h, d, (i ? 1.25 : 2) * px / d)
+    })
+    const near = [...team.map(p => ({ x: p.x, z: p.z, r: 0.75 })), ...others.map(o => ({ ...o, d: Math.hypot(o.x - this.eye.x, o.z - this.eye.z) })).sort((a, b) => a.d - b.d)]
+    AIR.uWho.value.forEach((s, i) => { const o = near[i]; if (o && i < WHO) s.set(o.x, o.z, o.r, 0); else s.set(0, 0, 0, 0) })
+  }
+
   private light(t: number): void {
-    const S = SKIES[toneNow()]
-    let i = 0
-    while (i < S.length - 2 && t > S[i + 1]!.at) i++
-    const a = S[i]!, b = S[i + 1]!, k = ease((t - a.at) / (b.at - a.at))
-    this.sun.color.lerpColors(a.sun, b.sun, k)
-    this.sun.intensity = lerp(a.power, b.power, k)
-    const az = AZ + 1.95, el = lerp(a.high, b.high, k)
-    const dx = Math.sin(az) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(az) * Math.cos(el)
+    const el = skyAt(t, this.sun, this.hemi)
+    const dx = Math.sin(SUN) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(SUN) * Math.cos(el)
     // Steps of whole shadow texels, or the shadows would crawl as the camera moves.
-    const q = 38 / 2048, cx = Math.round(this.eye.x / q) * q, cz = Math.round(this.eye.z / q) * q
+    const q = 48 / 2048 * 4, cx = Math.round(this.eye.x / q) * q, cz = Math.round(this.eye.z / q) * q
     this.sun.target.position.set(cx, 0, cz)
-    this.sun.position.set(cx + dx * 50, dy * 50, cz + dz * 50)
-    this.hemi.color.lerpColors(a.sky, b.sky, k)
-    this.hemi.groundColor.lerpColors(a.land, b.land, k)
-    this.hemi.intensity = lerp(a.fill, b.fill, k)
-    TONE.uLate.value = ease((t - 40) / 60)
+    this.sun.position.set(cx + dx * 70, dy * 70, cz + dz * 70)
+    AIR.uSunView.value.set(dx, dy, dz)
   }
 
   private world(): void {
     const cx = chunkOf(this.eye.x), cz = chunkOf(this.eye.z), R = 2
+    let news = false
     const seen = new Set<string>()
     for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
       const key = `${cx + i},${cz + j}`
       seen.add(key)
       if (this.chunks.has(key)) continue
-      const g = chunkGeometry(chunkAt(cx + i, cz + j))
-      if (!g) { this.chunks.set(key, null); continue }
-      const m = new THREE.Mesh(g, this.chunkMat)
-      m.castShadow = m.receiveShadow = true
-      this.chunks.set(key, m)
-      this.scene.add(m)
+      news = true
+      const c = chunkAt(cx + i, cz + j), g = chunkGeometry(c), mesh = g ? new THREE.Mesh(g, this.chunkMat) : null
+      if (mesh) { mesh.castShadow = mesh.receiveShadow = true; this.scene.add(mesh) }
+      this.chunks.set(key, { c, mesh })
     }
-    for (const [key, m] of this.chunks) if (!seen.has(key)) { if (m) { m.removeFromParent(); m.geometry.dispose() } this.chunks.delete(key) }
+    if (!news) return
+    for (const [key, m] of this.chunks) if (!seen.has(key)) { if (m.mesh) { m.mesh.removeFromParent(); m.mesh.geometry.dispose() } this.chunks.delete(key) }
+    this.scenery.show([...this.chunks.values()].map(m => m.c))
   }
 
   render(t: number, dt: number): void {
@@ -128,24 +172,42 @@ export class Stage {
     this.world()
     this.shake = Math.max(0, this.shake - dt * 2.6)
     this.hurt = Math.max(0, this.hurt - dt * 1.6)
-    const now = performance.now() / 1000, sh = this.shake * this.shake * 0.55
-    // Snap to whole pixels on screen, so the picture does not shimmer while walking.
-    const u = this.eye.dot(this.right), up = new THREE.Vector3().crossVectors(this.back, this.right), v = this.eye.dot(up)
-    const su = Math.round(u / this.texel) * this.texel - u + Math.sin(now * 61) * sh, sv = Math.round(v / this.texel) * this.texel - v + Math.cos(now * 47) * sh
-    const at = this.eye.clone().addScaledVector(this.right, su).addScaledVector(up, sv)
-    this.camera.position.copy(at).addScaledVector(this.back, DIST)
+    const now = performance.now() / 1000, sh = this.shake * this.shake * 0.5, up = new THREE.Vector3().crossVectors(this.back, this.right)
+    const at = this.eye.clone().addScaledVector(this.right, Math.sin(now * 61) * sh).addScaledVector(up, Math.cos(now * 47) * sh)
+    this.camera.position.copy(at).addScaledVector(this.back, this.far)
     this.camera.up.set(0, 1, 0)
     this.camera.lookAt(at)
-    this.ground.position.set(Math.round(this.eye.x), 0, Math.round(this.eye.z))
+    this.camera.updateMatrixWorld()
+    AIR.uSunView.value.transformDirection(this.camera.matrixWorldInverse)
+    AIR.uTime.value = now % 3600
+    this.ground.position.set(this.eye.x, 0, this.eye.z)
+    this.grass.follow(this.eye.x, this.eye.z)
+    this.motes.position.set(this.eye.x, 0, this.eye.z)
     this.renderer.info.reset()
-    this.renderer.setRenderTarget(this.painter.scenery)
-    this.renderer.setClearColor(0x000000, 0)
+    this.renderer.setRenderTarget(this.glass.scenery)
+    this.renderer.setClearColor(AIR.uHaze.value, 1)
     this.renderer.render(this.scene, this.camera)
-    const q = this.painter.u
-    // Where the ground sits under the glass: paper, leaf and brush marks travel with it.
-    ;(q['uPan']!.value as THREE.Vector2).set(Math.round((u + su) / this.texel), Math.round((v + sv) / this.texel))
+    const q = this.glass.u
     q['uHurt']!.value = this.hurt
     q['uFlat']!.value = this.flat
-    this.painter.paintOver(this.renderer)
+    q['uLate']!.value = AIR.uLate.value
+    this.glass.finish(this.renderer)
   }
+}
+
+/** Dust and seeds hanging in the light. */
+function motes(): THREE.Points {
+  const n = 130, p = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) p.set([Math.random() * 30, Math.random() * 5, Math.random() * 30], i * 3)
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: AIR.uTime, uTint: AIR.uSunTint },
+    vertexShader: `uniform float uTime; varying float vA; void main(){
+      vec3 q=position; vec2 c=modelMatrix[3].xz; q.xz=mod(q.xz+uTime*vec2(.5,.2)+sin(uTime*.4+position.yx*3.)*.5-c,30.)-15.; q.y=mod(q.y+uTime*.12,5.)+.2;
+      vA=(.4+.6*sin(uTime*1.3+position.x*9.))*smoothstep(15.,11.,max(abs(q.x),abs(q.z)))*smoothstep(5.2,4.,q.y); vec4 v=modelViewMatrix*vec4(q,1.); gl_Position=projectionMatrix*v; gl_PointSize=${(1.7).toFixed(1)}*(1.+fract(position.x*7.))*projectionMatrix[1][1]*22./-v.z; }`,
+    fragmentShader: 'uniform vec3 uTint; varying float vA; void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(uTint*.30*max(vA,0.)*(1.-smoothstep(.2,1.,d)),1.); }',
+  })
+  const o = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3)), m)
+  o.frustumCulled = false
+  o.renderOrder = 8
+  return o
 }

@@ -46,7 +46,7 @@ function solidsOf(p: Prop): Circle[] {
     case 'crate': return [at(0, 0, 0.62)]
     case 'tires': return [at(0, 0, 0.6)]
     case 'billboard': return [at(-1.9, 0, 0.25), at(1.9, 0, 0.25)]
-    case 'pumps': return [at(-1.6, 0, 0.55), at(1.6, 0, 0.55)]
+    case 'pumps': return [at(-1, 0, 0.75), at(1, 0, 0.75)]
     case 'fence': return [-1.6, -0.8, 0, 0.8, 1.6].map(x => at(x, 0, 0.32))
     case 'ruin': {
       // An L of broken wall: always two open sides, so nobody gets boxed in.

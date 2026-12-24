@@ -60,3 +60,24 @@ Bots at the end of the day (24 runs each):
 - **Screens:** panels, cards and ending are light too.
 - **Rules:** untouched.
 - **Cost:** about 13 ms a frame at 1280x720 in a busy scene, same machine.
+
+## 24 December 2026, last round of the day: sculpted, in real light
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **What the person directing said after playing:** it looks like a painting; the characters are good, the look still is not. The one with the pistol seems to fire two while holding one, and keeps the other hand up. Would 3D from Tripo not be a better road?
+- **It was.** The painting filter and the three tones are gone. The cast, the dead and 23 props are now sculpted models, generated in Tripo from pictures of the same characters. Blender runs without a window to thin them and give them bones.
+- **Light:** one look instead of three. A warm afternoon that ends at sunset, with long shadows, a bright edge on everyone, grass that bends when somebody runs through it, and dust in the air. The camera is now a long lens instead of a flat projection.
+- **Hands:** guns are separate objects and the arms reach for them. The pistol is held in one hand and the other arm swings. The card "One in each hand" now puts a second pistol in the second hand, and bullets leave the gun that fired.
+- **Seeing your people:** trees, walls and the bus open a dotted window when somebody of yours is behind them.
+- **Rules:** untouched, except that the petrol pumps are solid where the new model is.
+
+| Player (60 runs each) | Median run | On the bus | People saved | Deaths per run |
+|---|---|---|---|---|
+| Stands still | 30 s | 0% | 0 | 4.8 |
+| Clumsy | 109 s | 82% | 2.5 | 7.1 |
+| Average | 110 s | 97% | 4.5 | 3.6 |
+| Good | 108 s | 97% | 4.3 | 6.1 |
+
+- **Cost:** about 6 ms a frame at 1280x720 in a busy scene, same machine, against 13 before. The page is one file of 5 MB. A slower machine draws fewer rows and grows less grass.
+
+**Not known yet:** how it runs on a real tablet or phone.
