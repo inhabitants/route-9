@@ -47,7 +47,7 @@ for name, c in {**BODY, **THING}.items():
     im = Image.open(os.path.join(RAW, name + '.png')).convert('RGB'); s = c['tex']; im = im.resize((1024, 1024), Image.LANCZOS) if im.width > 1024 else im
     size = picture(name, spread(im, uv, idx).resize((s, s), Image.LANCZOS), 82)
     head[name] = h; print(f'{name:10} {n:5} verts {len(idx)//3:5} tris  tex {size//1024} KB')
-for k, f in (('soil', 'soil1'), ('meadow', 'meadow'), ('asphalt', 'asphalt')): print(k, picture('ground-' + k, Image.open(os.path.join(TEX, f + '.png')).convert('RGB'), 80) // 1024, 'KB')
+for k, f in (('soil', 'soil1'), ('meadow', 'meadow'), ('asphalt', 'asphalt'), ('shore', 'shore'), ('turf', 'turf'), ('snow', 'snow')): print(k, picture('ground-' + k, Image.open(os.path.join(TEX, f + '.png')).convert('RGB'), 80) // 1024, 'KB')
 z = gzip.compress(mesh.getvalue(), 9); t = tex.getvalue(); os.makedirs(OUT, exist_ok=True)
 open(os.path.join(OUT, 'models.bin'), 'wb').write(z); open(os.path.join(OUT, 'textures.bin'), 'wb').write(t)
 json.dump({'mesh': head, 'tex': pics}, open(os.path.join(OUT, 'index.json'), 'w'), separators=(',', ':'))

@@ -1,9 +1,14 @@
 // Blood, brass, smoke, tracers, and the stains that stay for the rest of the run.
 import * as THREE from 'three'
 import { stainMaterial } from './look'
+import { depth, place } from './map'
+import { shadeMaterial } from './props'
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color()
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0)
+
+const RAYS = 150, PRINTS = 520, AHEAD = new THREE.Vector3(0, 0, 1)
+const NADE = new THREE.CapsuleGeometry(0.085, 0.13, 4, 10), NADEM = new THREE.MeshStandardMaterial({ color: 0x3f5a34, roughness: 0.5, metalness: 0.2 })
 
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; life: number; max: number; g: number; spin: number; grow: number }
 
@@ -107,6 +112,11 @@ export class Fx {
   private flash: { t: number; max: number; power: number }[] = [{ t: 0, max: 1, power: 0 }, { t: 0, max: 1, power: 0 }, { t: 0, max: 1, power: 0 }]
   private flashAt = 0
   private rings: { mesh: THREE.Mesh; t: number }[] = []
+  /** Grenades in the air. */
+  private lobs: { mesh: THREE.Mesh; from: THREE.Vector3; tx: number; tz: number; t: number; dur: number }[] = []
+  private prints: THREE.InstancedMesh
+  private printAt = 0
+  private fuel = 0
 
   constructor(private scene: THREE.Scene, private lights: THREE.PointLight[]) {
     this.hard = new Bits(scene, 420, true)
@@ -116,22 +126,129 @@ export class Fx {
     this.stains.frustumCulled = false
     this.stains.receiveShadow = true
     this.stains.renderOrder = 1
-    this.rays = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 2.3, 1) }), 48)
+    this.rays = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.035, 1), new THREE.MeshBasicMaterial(), RAYS)
     this.rays.frustumCulled = false
-    for (let i = 0; i < 48; i++) { this.rays.setMatrixAt(i, HIDE); this.ray.push({ t: 0, m: new THREE.Matrix4() }) }
-    scene.add(this.stains, this.rays)
+    for (let i = 0; i < RAYS; i++) { this.rays.setMatrixAt(i, HIDE); this.rays.setColorAt(i, C.set(0xffffff)); this.ray.push({ t: 0, m: new THREE.Matrix4() }) }
+    this.prints = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), shadeMaterial(0.42, true), PRINTS)
+    this.prints.frustumCulled = false
+    this.prints.renderOrder = 1
+    scene.add(this.stains, this.rays, this.prints)
     this.clear()
   }
 
   clear(): void {
     for (let i = 0; i < 420; i++) { this.stains.setMatrixAt(i, HIDE); this.stains.setColorAt(i, C.set(0x7d2320)) }
     this.stains.instanceMatrix.needsUpdate = true
+    for (let i = 0; i < PRINTS; i++) this.prints.setMatrixAt(i, HIDE)
+    this.prints.instanceMatrix.needsUpdate = true
+    this.prints.visible = place() !== 'meadow'
+    ;((this.prints.material as THREE.ShaderMaterial).uniforms['uTone']!.value as THREE.Color).set(place() === 'shore' ? 0x7a4a2c : 0x5a5f8c)
+    for (const l of this.lobs) l.mesh.removeFromParent()
+    this.lobs = []
     this.hard.clear()
     this.soft.clear()
     this.hot.clear()
   }
 
+  /** Snow and sand remember who went by. */
+  print(x: number, z: number, face: number, side: number, size: number): void {
+    if (!this.prints.visible || depth(x, z) > 0) return
+    const i = this.printAt
+    this.printAt = (i + 1) % PRINTS
+    const px = x + Math.cos(face) * side * 0.13, pz = z - Math.sin(face) * side * 0.13
+    this.prints.setMatrixAt(i, M.compose(P.set(px, 0.008 + (i % 20) * 0.0003, pz), Q.setFromEuler(E.set(0, face, 0)), S.set(0.1 * size, 1, 0.19 * size)))
+    this.prints.instanceMatrix.needsUpdate = true
+  }
+
+  /** Someone wading. */
+  splash(x: number, z: number, big = 1): void {
+    for (let i = 0; i < 3 * big; i++) this.hard.add(0xe8f4f2, { x: x + (Math.random() - 0.5) * 0.6, y: 0.1, z: z + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 2.2, vy: 1.2 + Math.random() * 1.8 * big, vz: (Math.random() - 0.5) * 2.2, s: 0.05 + Math.random() * 0.05, life: 0.5 })
+    this.ring(x, z, 0xbfe0dc, 0.9 * big)
+  }
+
+  private ray1(ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number, t: number, r: number, g: number, b: number): void {
+    const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.hypot(dx, dy, dz) || 0.01, i = this.rayAt
+    this.rayAt = (i + 1) % RAYS
+    M.compose(P.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), Q.setFromUnitVectors(AHEAD, S.set(dx / d, dy / d, dz / d)), S.set(thick, thick, d))
+    this.ray[i] = { t, m: M.clone() }
+    this.rays.setColorAt(i, C.setRGB(r, g, b))
+    this.rays.instanceColor!.needsUpdate = true
+  }
+
+  /** A bolt: slow enough to be seen, quiet enough to have no flash. */
+  bolt(from: THREE.Vector3, tx: number, tz: number): void {
+    const dx = tx - from.x, dz = tz - from.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d
+    this.ray1(from.x, from.y, from.z, tx, 1, tz, 0.55, 0.1, 0.75, 0.95, 1.2)
+    this.ray1(tx - ux * 0.75, 1.05, tz - uz * 0.75, tx + ux * 0.1, 0.98, tz + uz * 0.1, 1.3, 0.24, 0.5, 0.3, 0.16)
+    this.soft.add(0xf2ead8, 0.2, { x: from.x, y: from.y, z: from.z, vx: ux * 0.6, vy: 0.2, vz: uz * 0.6, s: 0.12, grow: 0.5, life: 0.25 })
+  }
+
+  /** Lightning: every leg breaks in a few places, and it is gone before you can look. */
+  arc(from: THREE.Vector3, pts: [number, number][]): void {
+    let ax = from.x, ay = from.y, az = from.z
+    pts.slice(1).forEach(([bx, bz], leg) => {
+      const n = Math.max(3, Math.round(Math.hypot(bx - ax, bz - az) / 0.6)), sx = ax, sy = ay, sz = az
+      for (let k = 1; k <= n; k++) {
+        const u = k / n, off = k === n ? 0 : 0.26, x = sx + (bx - sx) * u + (Math.random() - 0.5) * off * 2, y = sy + (1.15 - sy) * u + (Math.random() - 0.5) * off * 2, z = sz + (bz - sz) * u + (Math.random() - 0.5) * off * 2
+        this.ray1(ax, ay, az, x, y, z, 2.1 - leg * 0.16, 0.1 + Math.random() * 0.06, 0.22, 0.95, 4.2)
+        ax = x; ay = y; az = z
+      }
+      for (let i = 0; i < 5; i++) { const a = Math.random() * 6.28; this.hot.add(0xa8dcff, { x: bx, y: 1.1, z: bz, vx: Math.sin(a) * 3, vy: 1 + Math.random() * 2.4, vz: Math.cos(a) * 3, s: 0.055, life: 0.22 }, 2.4) }
+    })
+    this.light(from.x, from.y, from.z, 0x8fd0ff, 14, 0.1)
+  }
+
+  /** A jet, fed every frame while the trigger is down: white at the nozzle, orange on the way, dark red where it ends. */
+  flame(from: THREE.Vector3, face: number, range: number, dt: number): void {
+    this.fuel += dt * 95
+    for (; this.fuel > 0; this.fuel--) {
+      const a = face + (Math.random() - 0.5) * 0.42, k = Math.random(), v = range * (2 + k), back = Math.random() * dt * v, sx = Math.sin(a), sz = Math.cos(a)
+      this.soft.add(k < 0.42 ? 0xffc63a : k < 0.8 ? 0xff7a14 : 0xe03c10, 0.86, { x: from.x + sx * back, y: from.y - 0.04, z: from.z + sz * back, vx: sx * v, vy: 0.1 + Math.random() * 0.8, vz: sz * v, s: 0.13, grow: 2.3 + Math.random() * 1.3, life: 0.3 + Math.random() * 0.16 })
+      if (k < 0.34) this.hot.add(k < 0.12 ? 0xfff0b0 : 0xffa030, { x: from.x + sx * back, y: from.y, z: from.z + sz * back, vx: sx * v * 1.05, vy: Math.random() * 1.2, vz: sz * v * 1.05, s: 0.1, life: 0.16 + Math.random() * 0.14, g: 0, grow: 0.7 }, 2)
+    }
+    this.light(from.x + Math.sin(face) * 1.4, 1, from.z + Math.cos(face) * 1.4, 0xff9a40, 9, 0.12)
+  }
+  /** What a burning one leaves behind it. */
+  burn(x: number, z: number, h: number): void {
+    this.soft.add(Math.random() < 0.6 ? 0xffa030 : 0xe8551c, 0.6, { x: x + (Math.random() - 0.5) * 0.5, y: 0.5 + Math.random() * h, z: z + (Math.random() - 0.5) * 0.5, vx: 0.3, vy: 1.5 + Math.random(), vz: 0, s: 0.3, grow: -0.2, life: 0.35 })
+  }
+
+  lob(from: THREE.Vector3, tx: number, tz: number, dur: number): void {
+    const mesh = new THREE.Mesh(NADE, NADEM)
+    mesh.castShadow = true
+    this.scene.add(mesh)
+    this.lobs.push({ mesh, from: from.clone(), tx, tz, t: 0, dur })
+    for (let i = 0; i < 5; i++) this.soft.add(0xe8e2d6, 0.45, { x: from.x, y: from.y, z: from.z, vx: (tx - from.x) * 0.25 + (Math.random() - 0.5), vy: 0.6 + Math.random() * 0.6, vz: (tz - from.z) * 0.25 + (Math.random() - 0.5), s: 0.22, grow: 1.1, life: 0.5 })
+    this.light(from.x, from.y, from.z, 0xffd9a0, 8, 0.07)
+  }
+
+  /** Our own explosions: smaller, cleaner, and as wide as they really reach. */
+  blast(x: number, z: number, r: number): void {
+    const wet1 = place() === 'shore' && depth(x, z) > 0.3
+    for (let i = 0; i < 18; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 5; this.hard.add(wet1 ? 0xe8f4f2 : place() === 'snow' ? 0xeef4fb : i % 2 ? 0x8a6a48 : 0x5c4a3a, { x, y: 0.3, z, vx: Math.sin(a) * v, vy: 3 + Math.random() * 5, vz: Math.cos(a) * v, s: 0.06 + Math.random() * 0.12, life: 0.7 + Math.random() * 0.5 }) }
+    for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28, v = r * (0.8 + Math.random() * 1.6); this.hot.add(i % 2 ? 0xff9a2a : 0xffd070, { x, y: 0.5, z, vx: Math.sin(a) * v, vy: 1 + Math.random() * 3, vz: Math.cos(a) * v, s: 0.14 + Math.random() * 0.2, life: 0.18 + Math.random() * 0.2, g: 1 }, 2.2) }
+    for (let i = 0; i < 9; i++) { const a = Math.random() * 6.28, v = r * 0.5; this.soft.add(i % 2 ? 0xd8c4a8 : 0x9a8878, 0.5, { x, y: 0.5, z, vx: Math.sin(a) * v, vy: 0.8 + Math.random(), vz: Math.cos(a) * v, s: 0.6, grow: 1.2, life: 0.6 + Math.random() * 0.4 }) }
+    if (!wet1) this.stain(x, z, r * 0.42, 0x4a4038)
+    this.light(x, 1.3, z, 0xffa04a, 32, 0.22)
+    this.ring(x, z, 0xffb050, r)
+  }
+
+  /** A great ball of snow comes apart. */
+  crumble(x: number, z: number): void {
+    for (let i = 0; i < 90; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * 7; this.hard.add(i % 5 ? 0xf2f6fc : 0xb8cbe4, { x: x + Math.sin(a), y: 0.6 + Math.random() * 2.6, z: z + Math.cos(a), vx: Math.sin(a) * v, vy: 1 + Math.random() * 6, vz: Math.cos(a) * v, s: 0.12 + Math.random() * 0.34, life: 1.1 + Math.random() }) }
+    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * 3; this.soft.add(0xf4f8ff, 0.6, { x, y: 0.8 + Math.random() * 1.8, z, vx: Math.sin(a) * v, vy: 0.5 + Math.random(), vz: Math.cos(a) * v, s: 1, grow: 1.3, life: 1 + Math.random() * 0.8 }) }
+    this.ring(x, z, 0xe8f2ff, 4)
+  }
+
+  /** The air a fist moves. */
+  punch(x: number, z: number, face: number, hit: boolean): void {
+    const px = x + Math.sin(face) * 1.1, pz = z + Math.cos(face) * 1.1
+    if (hit) { for (let i = 0; i < 8; i++) { const a = face + (Math.random() - 0.5) * 2; this.hot.add(0xfff0c8, { x: px, y: 1.25, z: pz, vx: Math.sin(a) * 5, vy: 1 + Math.random() * 2, vz: Math.cos(a) * 5, s: 0.07, life: 0.16, g: 0 }, 2.4) } this.hot.add(0xffffff, { x: px, y: 1.25, z: pz, s: 0.34, life: 0.06, g: 0 }, 2.6) }
+    this.soft.add(0xf6efe2, 0.4, { x: px, y: 1.2, z: pz, vx: Math.sin(face) * 2.4, vy: 0.2, vz: Math.cos(face) * 2.4, s: 0.3, grow: 1.6, life: 0.24 })
+  }
+
   stain(x: number, z: number, s: number, color = 0x7d2320): void {
+    if (place() === 'shore' && depth(x, z) > 0.2) return // the sea takes it
     const i = this.stainAt
     this.stainAt = (i + 1) % 420
     M.compose(P.set(x, 0.012 + (i % 40) * 0.0004, z), Q.setFromEuler(E.set(0, Math.random() * 6.28, 0)), S.set(s * (1.3 + Math.random() * 0.8), 1, s * 1.7))
@@ -152,10 +269,7 @@ export class Fx {
   /** From the mouth of the gun to wherever it ended. */
   shot(from: THREE.Vector3, tx: number, tz: number, big: number): void {
     const mx = from.x, mz = from.z, y = from.y, dx = tx - mx, dz = tz - mz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, len = Math.max(0.3, d - 0.2)
-    M.compose(P.set(mx + ux * len / 2, y, mz + uz * len / 2), Q.setFromEuler(E.set(0, Math.atan2(ux, uz), 0)), S.set(big, big, len))
-    const i = this.rayAt
-    this.rayAt = (i + 1) % 48
-    this.ray[i] = { t: 0.055, m: M.clone() }
+    this.ray1(mx, y, mz, mx + ux * len, y, mz + uz * len, big, 0.055, 3.4, 2.3, 1)
     for (let k = 0; k < 3; k++) this.hot.add(0xffc25a, { x: mx, y, z: mz, vx: ux * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, vy: (Math.random() - 0.3) * 2, vz: uz * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, s: 0.13 * big, life: 0.07, g: 0 }, 2.6)
     this.hot.add(0xffe2a0, { x: mx, y, z: mz, s: 0.3 * big, life: 0.05, g: 0 }, 3)
     this.hard.add(0xb98a3a, { x: mx - ux * 0.35, y, z: mz - uz * 0.35, vx: -uz * 1.8 + (Math.random() - 0.5), vy: 2.4 + Math.random(), vz: ux * 1.8 + (Math.random() - 0.5), s: 0.055, life: 1.6 })
@@ -186,13 +300,13 @@ export class Fx {
   }
 
   dust(x: number, z: number): void {
-this.soft.add(0xd9c29a, 0.28, { x, y: 0.12, z, vx: (Math.random() - 0.5) * 0.7 + 0.4, vy: 0.35, vz: (Math.random() - 0.5) * 0.7, s: 0.25, grow: 0.7, life: 0.7 })
+    this.soft.add(place() === 'snow' ? 0xf6f9ff : place() === 'shore' ? 0xe6d2ac : 0xd9c29a, place() === 'snow' ? 0.42 : 0.28, { x, y: 0.12, z, vx: (Math.random() - 0.5) * 0.7 + 0.4, vy: 0.35, vz: (Math.random() - 0.5) * 0.7, s: 0.25, grow: 0.7, life: 0.7 })
   }
 
   /** Blue smoke over someone waiting to be found; a wink of light when a bar of power is picked up. */
-  flare(x: number, z: number): void {
-    this.soft.add(Math.random() < 0.5 ? 0x2f9bff : 0x8fd0ff, 0.34, { x: x + 0.45, y: 0.2, z: z + 0.3, vx: 0.35 + Math.random() * 0.35, vy: 1.1 + Math.random() * 0.7, vz: (Math.random() - 0.5) * 0.35, s: 0.24, grow: 0.42, life: 1.9 })
-    if (Math.random() < 0.6) this.hot.add(0xbfe6ff, { x: x + 0.45, y: 0.12, z: z + 0.3, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, s: 0.06, life: 0.25 }, 2.4)
+  flare(x: number, z: number, a = 0x2f9bff, b = 0x8fd0ff): void {
+    this.soft.add(Math.random() < 0.5 ? a : b, 0.34, { x: x + 0.45, y: 0.2, z: z + 0.3, vx: 0.35 + Math.random() * 0.35, vy: 1.1 + Math.random() * 0.7, vz: (Math.random() - 0.5) * 0.35, s: 0.24, grow: 0.42, life: 1.9 })
+    if (Math.random() < 0.6) this.hot.add(a === 0x2f9bff ? 0xbfe6ff : 0xffd9a0, { x: x + 0.45, y: 0.12, z: z + 0.3, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, s: 0.06, life: 0.25 }, 2.4)
   }
 
   spark(x: number, y: number, z: number, color: number, n: number): void {
@@ -200,6 +314,16 @@ this.soft.add(0xd9c29a, 0.28, { x, y: 0.12, z, vx: (Math.random() - 0.5) * 0.7 +
   }
 
   step(dt: number): void {
+    this.lobs = this.lobs.filter(l => {
+      l.t += dt
+      const k = Math.min(1, l.t / l.dur), y = l.from.y * (1 - k) + 0.15 * k + Math.sin(k * Math.PI) * (0.9 + l.dur * 1.9)
+      l.mesh.position.set(l.from.x + (l.tx - l.from.x) * k, y, l.from.z + (l.tz - l.from.z) * k)
+      l.mesh.rotation.set(l.t * 14, 0, l.t * 9)
+      if (Math.random() < dt * 60) this.soft.add(0xe8e2d6, 0.32, { x: l.mesh.position.x, y, z: l.mesh.position.z, vx: 0, vy: 0.2, vz: 0, s: 0.13, grow: 0.5, life: 0.35 })
+      if (k < 1) return true
+      l.mesh.removeFromParent()
+      return false
+    })
     this.hard.step(dt)
     this.soft.step(dt)
     this.hot.step(dt)

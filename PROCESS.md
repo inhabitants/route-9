@@ -81,3 +81,32 @@ Bots at the end of the day (24 runs each):
 - **Cost:** about 6 ms a frame at 1280x720 in a busy scene, same machine, against 13 before. The page is one file of 5 MB. A slower machine draws fewer rows and grows less grass.
 
 **Not known yet:** how it runs on a real tablet or phone.
+
+## 24 December 2026, after the look was settled: three stops, ten people
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **What the person directing said after playing:** it looks great now, so keep the look and grow the game: more stages, a better scoreboard, extras, more characters.
+- **Stops:** the bus now goes somewhere. The Meadow, The Shore and The Pass each have their own ground, sky, scenery, music, dead and last enemy. The sea slows you down and the ice slides. Each stop still ends in under three minutes with its own score, and survivors who caught the bus carry on with their upgrades.
+- **People:** Nana (grenades), Ash (flames), Rook (crossbow), Volt (a spark that jumps) and Azul (fists) join the first five. A different person leads each run, so nobody needs a character menu.
+- **Extras:** streaks, supply drops, twelve new upgrades, footprints, splashes.
+- **Board:** eight rows with a portrait, a plate and the stops reached, the best run at each stop, and the day's totals.
+- **Models:** 29 more from Tripo, by the same road as before. 64 in all.
+
+| Player (60 runs each, first stop) | Median run | On the bus | People saved | Deaths per run |
+|---|---|---|---|---|
+| Stands still | 28 s | 0% | 0 | 4.5 |
+| Clumsy | 108 s | 78% | 2.3 | 7.5 |
+| Average | 110 s | 100% | 3.9 | 4.5 |
+| Good | 109 s | 100% | 4.2 | 5.6 |
+
+| Stop (average player, 40 runs each) | Median run | On the bus | People saved | Deaths per run |
+|---|---|---|---|---|
+| The Meadow | 111 s | 100% | 4.2 | 3.5 |
+| The Shore | 110 s | 93% | 3.9 | 5.4 |
+| The Pass | 108 s | 95% | 3.6 | 5.4 |
+
+- **Leaders:** with any of the ten in front, the average player catches the bus in 88% to 100% of runs (16 runs each).
+- **Whole trips:** the clumsy player's odds fall from 92% at the first stop to 57% at the fourth (12 trips, so a rough figure). The average player does not find later stops harder: upgrades keep up with the dead.
+- **Cost:** 6 to 9 ms a frame at 1280x720 in a busy scene, on an RTX 3070. The page is one file of 9.6 MB.
+
+**Not known yet:** how it runs on a real tablet or phone, and how hard the new stops feel to a person.

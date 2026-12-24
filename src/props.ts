@@ -2,14 +2,26 @@
 import * as THREE from 'three'
 import { Build } from './geo'
 import { paintMaterial, thingMaterial } from './look'
-import { CHUNK, type Chunk, type Prop, rng } from './map'
+import { CHUNK, type Chunk, depth, place, type Prop, rng } from './map'
+import type { Place } from './places'
 import { model, type ModelName } from './models'
 
 /** How each model takes the light, and how many can be around at once. */
 const KIND: Partial<Record<ModelName, { max: number; rough?: number; metal?: number; leaf?: number }>> = {
   sedan: { max: 24, rough: 0.6, metal: 0.15 }, pickup: { max: 24, rough: 0.6, metal: 0.15 }, rv: { max: 12, rough: 0.6 }, pumps: { max: 8 }, oak: { max: 60, leaf: 2 }, cypress: { max: 60, leaf: 1 },
   rocks: { max: 60 }, ruin: { max: 14 }, fence: { max: 20 }, barrel: { max: 60, rough: 0.6, metal: 0.2 }, tires: { max: 40 }, crate: { max: 40 }, billboard: { max: 6 }, bones: { max: 20 }, bush: { max: 160, leaf: 0.1 }, cone: { max: 20 },
+  palm: { max: 60, leaf: 3 }, boat: { max: 14, rough: 0.7 }, shack: { max: 12 }, tower: { max: 8 }, parasol: { max: 36 }, driftwood: { max: 24 }, boards: { max: 16, rough: 0.5 },
+  pine: { max: 90, leaf: 1.6 }, snowrock: { max: 40 }, cabin: { max: 12 }, plow: { max: 8, rough: 0.55, metal: 0.15 }, sled: { max: 16, rough: 0.5, metal: 0.1 }, snowman: { max: 20 }, logs: { max: 20 },
 }
+/** What stands where, so that a place can be ready before anyone sees it. */
+const EVERYWHERE: ModelName[] = ['bus', 'sedan', 'pickup', 'rv', 'barrel', 'crate', 'tires', 'cone', 'fence', 'billboard', 'rocks', 'bush', 'tent', 'medkit']
+export const THINGS: Record<Place, ModelName[]> = {
+  meadow: [...EVERYWHERE, 'oak', 'cypress', 'ruin', 'pumps', 'bones'],
+  shore: [...EVERYWHERE, 'palm', 'boat', 'shack', 'tower', 'parasol', 'driftwood', 'boards'],
+  snow: [...EVERYWHERE, 'pine', 'snowrock', 'cabin', 'plow', 'sled', 'snowman', 'logs'],
+}
+/** Trees touch the ground with their trunk, not with their crown. */
+const TRUNK = new Set<ModelName>(['oak', 'cypress', 'palm', 'pine'])
 const UP = new THREE.Vector3(0, 1, 0)
 
 export class Scenery {
@@ -46,7 +58,7 @@ export class Scenery {
     // Things press on the ground: a soft dark patch where they meet it.
     const g = model(name), at = this.n.get('heap') ?? 0
     if (at >= 420) return
-    const w = name === 'oak' || name === 'cypress' ? 0.8 : (g.hi[0] - g.lo[0]) * 0.58 * k[0], d = name === 'oak' || name === 'cypress' ? 0.8 : (g.hi[2] - g.lo[2]) * 0.62 * k[2]
+    const w = TRUNK.has(name) ? 0.8 : (g.hi[0] - g.lo[0]) * 0.58 * k[0], d = TRUNK.has(name) ? 0.8 : (g.hi[2] - g.lo[2]) * 0.62 * k[2]
     this.shade.setMatrixAt(at, new THREE.Matrix4().compose(new THREE.Vector3(wx, 0.02 + (at % 30) * 0.0006, wz), new THREE.Quaternion().setFromAxisAngle(UP, p.rot + rot), new THREE.Vector3(w + 0.25, 1, d + 0.25)))
     this.n.set('heap', at + 1)
   }
@@ -67,11 +79,25 @@ export class Scenery {
       case 'crate': this.put('crate', p, 0, 0, a * 6, 1); break
       case 'tires': this.put('tires', p, 0, 0, a * 6, 1); break
       case 'cone': this.put('cone', p, 0, 0, a * 6, 1, 0, 1, 1, 0, b < 0.3 ? 1.35 : 0); break
-      case 'scrub': this.put('bush', p, 0, 0, a * 6, 0.62 + b * 0.55, (c - 0.5) * 0.5, 1, 0.95 + a * 0.2); if (c < 0.5) this.put('bush', p, 0.7, 0.4, b * 6, 0.45 + a * 0.3, (b - 0.5) * 0.5); break
+      case 'scrub': this.put('bush', p, 0, 0, a * 6, 0.62 + b * 0.55, (c - 0.5) * 0.5 - (place() === 'shore' ? 0.3 : 0), place() === 'shore' ? 0.8 : 1, 0.95 + a * 0.2); if (c < 0.5) this.put('bush', p, 0.7, 0.4, b * 6, 0.45 + a * 0.3, (b - 0.5) * 0.5); break
       case 'bones': this.put('bones', p, 0, 0, 0, 1); break
       case 'fence': this.put('fence', p, 0, 0, flip, 1); break
       case 'pumps': this.put('pumps', p, 0, 0, 0, 1); break
       case 'billboard': this.put('billboard', p, 0, 0, 0, 1); break
+      case 'palm': this.put('palm', p, 0, 0, c * 6, 0.86 + b * 0.34, (c - 0.5) * 0.2, 1, 1.05 + a * 0.15); if (b < 0.4) this.put('bush', p, 0.6, 0.4, a * 6, 0.45 + a * 0.2, -0.2, 0.85); break
+      case 'boat': { const at = Math.min(0.55, depth(p.x, p.z) * 0.3); this.put('boat', p, 0, 0, flip, 0.95 + b * 0.12, (c - 0.5) * (b < 0.5 ? 0.2 : 2.2), 1, 1.05, at, (c < 0.5 ? -1 : 1) * (0.05 + a * 0.08)); break }
+      case 'shack': this.put('shack', p, 0, -0.4, 0, 1, a < 0.45 ? 0 : a < 0.75 ? 2.6 : 3.6, 1, 1.05); break
+      case 'tower': this.put('tower', p, 0, 0, 0, 1, 0, 1, 1.05); break
+      case 'parasol': this.put('parasol', p, 0, 0, a * 6, 1, b < 0.4 ? 0 : b < 0.7 ? 2.7 : -0.9, 1, 1.06, 0, (c - 0.5) * 0.12); break
+      case 'driftwood': this.put('driftwood', p, 0, 0, flip, 0.9 + b * 0.25, 0, 0.8, 1.2); break
+      case 'boards': this.put('boards', p, 0, 0, 0, 1, 0, 1, 1.05); break
+      case 'pine': { const q = 0.78 + b * 0.5; this.put('pine', p, 0, 0, c * 6, [q * 1.02, q * (0.94 + a * 0.16), q * 1.02], (a - 0.5) * 0.12, 1, 1.05); break }
+      case 'snowrock': this.put('snowrock', p, 0, 0, a * 6, 0.95 + b * 0.2, 0, 1, 1.05); break
+      case 'cabin': this.put('cabin', p, 0, -0.4, 0, 1, 0, 1, 1.1); break
+      case 'plow': this.put('plow', p, 0, 0, flip, 1, 0, 1, 1, 0.04, tip); break
+      case 'sled': this.put('sled', p, 0, 0, flip, 1, b < 0.5 ? 0 : 2.4 + c, 1, 1.05, 0.03, tip); break
+      case 'snowman': this.put('snowman', p, 0, 0, (a - 0.5) * 1.6 + 0.5, 0.85 + b * 0.25, 0, 1, 1.05, 0.03, (c - 0.5) * 0.16); break
+      case 'logs': this.put('logs', p, 0, 0, flip, 1, 0, 1, 1.05); break
       case 'ruin': this.put('ruin', p, 0, -0.45, 0, 1); break
     }
   }
@@ -79,18 +105,19 @@ export class Scenery {
   show(chunks: Chunk[]): void {
     this.n.clear()
     for (const c of chunks) for (const p of c.props) this.prop(p)
-    for (const [name, s] of this.sets) { s.mesh.count = this.n.get(name) ?? 0; s.mesh.instanceMatrix.needsUpdate = s.tint.needsUpdate = true }
+    for (const [name, s] of this.sets) { s.mesh.count = this.n.get(name) ?? 0; s.mesh.visible = s.mesh.count > 0; s.mesh.instanceMatrix.needsUpdate = s.tint.needsUpdate = true }
     this.shade.count = this.n.get('heap') ?? 0
     this.shade.instanceMatrix.needsUpdate = true
   }
 }
 
 /** A soft dark patch, darkest in the middle. */
-export function shadeMaterial(strong = 0.5): THREE.ShaderMaterial {
+export function shadeMaterial(strong = 0.5, sole = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    transparent: true, depthWrite: false, uniforms: { uTone: { value: new THREE.Color(0x5a5f8c) } }, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     vertexShader: 'varying vec2 vP; void main(){ vP=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.); }',
-    fragmentShader: `varying vec2 vP; void main(){ vec2 q=vP*vP; float d=1.-smoothstep(.15,1.,sqrt(q.x*q.x+q.y*q.y)); gl_FragColor=vec4(.10,.06,.09,d*${strong.toFixed(2)}); }`,
+    fragmentShader: sole ? /* narrow at the arch */ `uniform vec3 uTone; varying vec2 vP; void main(){ float d=1.-smoothstep(.45,1.,length(vP*vec2(1.+.7*exp(-pow(vP.y*3.6+.5,2.)),1.))); gl_FragColor=vec4(uTone,d*${strong.toFixed(2)}); }`
+      : `varying vec2 vP; void main(){ vec2 q=vP*vP; float d=1.-smoothstep(.15,1.,sqrt(q.x*q.x+q.y*q.y)); gl_FragColor=vec4(.10,.06,.09,d*${strong.toFixed(2)}); }`,
   })
 }
 
@@ -132,6 +159,16 @@ export function busModel(): { root: THREE.Group; body: THREE.Mesh } {
   const nine = new THREE.Mesh(new Build(9).nine(1.9, 0xf4f8fa, 0, top + 0.05, 0, { rx: -Math.PI / 2, glow: 0.35 }).geometry(), paintMaterial())
   root.add(body, nine)
   return { root, body }
+}
+
+/** What falls from the sky once a stop. */
+export function supplyModel(): THREE.Group {
+  const root = new THREE.Group(), box = single('crate', {})
+  box.scale.setScalar(1.12)
+  const flag = new THREE.Mesh(new Build(8).cyl(0.025, 0.025, 1.9, 0x8d8a82, 0.45, 1.4, 0).box(0.72, 0.42, 0.03, 0xff8a1f, 0.83, 2.1, 0, { glow: 0.55 }).geometry(), paintMaterial())
+  flag.castShadow = true
+  root.add(box, flag)
+  return root
 }
 
 export function campModel(): THREE.Group {

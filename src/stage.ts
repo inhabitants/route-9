@@ -2,9 +2,10 @@
 import * as THREE from 'three'
 import { Glass } from './glass'
 import { Grass } from './grass'
-import { AIR, groundMaterial, paintMaterial, SKY, TEAM, WHO } from './look'
+import { AIR, GROUND, groundMaterial, paintMaterial, SKY, TEAM, WHO } from './look'
 import { chunkAt, chunkOf, type Chunk } from './map'
-import { texture } from './models'
+import { type Place, PLACES } from './places'
+import { model, type ModelName, texture } from './models'
 import { chunkGeometry, Scenery } from './props'
 
 const AZ = 0.52, EL = 0.70 // an uneven, three-quarter view: 30 degrees one way, 60 the other
@@ -17,10 +18,11 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const ease = (v: number) => { const k = clamp01(v); return k * k * (3 - 2 * k) }
 
 /** What the sky is doing at second `t`. */
-export function skyAt(t: number, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight): number {
+export function skyAt(t: number, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight, place: Place): number {
+  const day = SKY[place]
   let i = 0
-  while (i < SKY.length - 2 && t > SKY[i + 1]!.at) i++
-  const a = SKY[i]!, b = SKY[i + 1]!, k = ease((t - a.at) / (b.at - a.at))
+  while (i < day.length - 2 && t > day[i + 1]!.at) i++
+  const a = day[i]!, b = day[i + 1]!, k = ease((t - a.at) / (b.at - a.at))
   sun.color.lerpColors(a.sun, b.sun, k)
   sun.intensity = lerp(a.power, b.power, k)
   hemi.color.lerpColors(a.sky, b.sky, k)
@@ -60,6 +62,7 @@ export class Stage {
   w = 1
   h = 1
   private far = 32
+  private place: Place = 'meadow'
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
@@ -77,13 +80,30 @@ export class Stage {
     this.fill.position.copy(this.back).setY(0.45)
     this.scene.add(s, s.target, this.hemi, this.fill)
     for (let i = 0; i < 3; i++) { const p = new THREE.PointLight(0xffffff, 0, 9, 1.4); this.flashes.push(p); this.scene.add(p) }
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(190, 190).rotateX(-Math.PI / 2), groundMaterial(texture('ground-soil'), texture('ground-meadow'), texture('ground-asphalt')))
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(190, 190).rotateX(-Math.PI / 2), groundMaterial())
     this.ground.receiveShadow = true
     this.ground.frustumCulled = false
     this.motes = motes()
     this.scene.add(this.ground, this.grass.group, this.scenery.group, this.motes)
+    this.go('meadow')
     this.resize()
   }
+
+  /** Another stop on the road: another sky, another ground, and nothing left of the last one. */
+  go(p: Place): void {
+    this.place = p
+    AIR.uPlace.value = PLACES.indexOf(p)
+    GROUND.tSoil.value = texture(p === 'shore' ? 'ground-shore' : p === 'snow' ? 'ground-snow' : 'ground-soil')
+    GROUND.tMeadow.value = texture(p === 'shore' ? 'ground-turf' : 'ground-meadow')
+    GROUND.tRoad.value = texture('ground-asphalt')
+    this.grass.group.visible = p !== 'snow'
+    MOTES.uSnow.value = p === 'snow' ? 1 : 0
+    for (const m of this.chunks.values()) if (m.mesh) { m.mesh.removeFromParent(); m.mesh.geometry.dispose() }
+    this.chunks.clear()
+  }
+
+  /** Send the pictures of whoever is about to show up to the graphics card now, not in the middle of a fight. */
+  ready(names: ModelName[]): void { for (const n of names) this.renderer.initTexture(model(n).map) }
 
   /** A weak machine draws fewer pixels and grows less grass. False when there is nothing left to give up. */
   ease(): boolean {
@@ -140,7 +160,7 @@ export class Stage {
   }
 
   private light(t: number): void {
-    const el = skyAt(t, this.sun, this.hemi)
+    const el = skyAt(t, this.sun, this.hemi, this.place)
     const dx = Math.sin(SUN) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(SUN) * Math.cos(el)
     // Steps of whole shadow texels, or the shadows would crawl as the camera moves.
     const q = 48 / 2048 * 4, cx = Math.round(this.eye.x / q) * q, cz = Math.round(this.eye.z / q) * q
@@ -195,16 +215,17 @@ export class Stage {
   }
 }
 
-/** Dust and seeds hanging in the light. */
+const MOTES = { uSnow: { value: 0 } }
+/** Dust and seeds hanging in the light. Up in the pass, snow. */
 function motes(): THREE.Points {
-  const n = 130, p = new Float32Array(n * 3)
-  for (let i = 0; i < n; i++) p.set([Math.random() * 30, Math.random() * 5, Math.random() * 30], i * 3)
+  const n = 420, p = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) p.set([Math.random() * 30, Math.random() * 8, Math.random() * 30], i * 3)
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: AIR.uTime, uTint: AIR.uSunTint },
-    vertexShader: `uniform float uTime; varying float vA; void main(){
-      vec3 q=position; vec2 c=modelMatrix[3].xz; q.xz=mod(q.xz+uTime*vec2(.5,.2)+sin(uTime*.4+position.yx*3.)*.5-c,30.)-15.; q.y=mod(q.y+uTime*.12,5.)+.2;
-      vA=(.4+.6*sin(uTime*1.3+position.x*9.))*smoothstep(15.,11.,max(abs(q.x),abs(q.z)))*smoothstep(5.2,4.,q.y); vec4 v=modelViewMatrix*vec4(q,1.); gl_Position=projectionMatrix*v; gl_PointSize=${(1.7).toFixed(1)}*(1.+fract(position.x*7.))*projectionMatrix[1][1]*22./-v.z; }`,
-    fragmentShader: 'uniform vec3 uTint; varying float vA; void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(uTint*.30*max(vA,0.)*(1.-smoothstep(.2,1.,d)),1.); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: AIR.uTime, uTint: AIR.uSunTint, ...MOTES },
+    vertexShader: `uniform float uTime,uSnow; varying float vA; void main(){
+      vec3 q=position; vec2 c=modelMatrix[3].xz; q.xz=mod(q.xz+uTime*mix(vec2(.5,.2),vec2(1.9,.7),uSnow)+sin(uTime*.4+position.yx*3.)*.5-c,30.)-15.; q.y=mod(q.y+uTime*mix(.12,-1.15,uSnow),mix(5.,8.,uSnow))+.2;
+      vA=(uSnow>.5?1.7:step(fract(position.z*37.),.31)*(.4+.6*sin(uTime*1.3+position.x*9.)))*smoothstep(15.,11.,max(abs(q.x),abs(q.z)))*(uSnow>.5?1.:smoothstep(5.2,4.,q.y)); vec4 v=modelViewMatrix*vec4(q,1.); gl_Position=projectionMatrix*v; gl_PointSize=${(1.7).toFixed(1)}*(1.+fract(position.x*7.)*(1.-uSnow*.55)+uSnow*.35)*projectionMatrix[1][1]*22./-v.z; }`,
+    fragmentShader: 'uniform vec3 uTint; varying float vA; void main(){ float d=length(gl_PointCoord-.5)*2.; gl_FragColor=vec4(mix(uTint*.30,vec3(.62,.60,.62),clamp(vA-.7,0.,1.))*max(vA,0.)*(1.-smoothstep(.2,1.,d)),1.); }',
   })
   const o = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3)), m)
   o.frustumCulled = false

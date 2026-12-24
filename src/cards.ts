@@ -22,6 +22,8 @@ const ICON: Partial<Record<PerkId, string>> = {
   hard: '<path d="M52 6c4 18 28 28 28 54 0 20-13 34-30 34S20 80 20 61c0-13 7-20 12-29 3 7 6 10 10 12 1-14 2-26 10-38Z"/>',
   legs: '<path d="M30 8h26l2 40 30 14c5 3 6 8 6 16H22c0-20 8-40 8-70ZM22 84h72v8H22ZM4 30h16v7H4ZM0 46h18v7H0ZM4 62h12v7H4Z"/>',
   steady: '<path d="M46 4h8v18a29 29 0 0 1 24 24h18v8H78a29 29 0 0 1-24 24v18h-8V78a29 29 0 0 1-24-24H4v-8h18a29 29 0 0 1 24-24Zm4 27a19 19 0 1 0 0 38 19 19 0 0 0 0-38Z" fill-rule="evenodd"/>',
+  streak: '<path d="M10 78 34 46 50 60 78 22l-14-2 6-12 30 6-6 30-12-5-30 42-16-14-16 22Z"/>',
+  second: '<path d="M50 90a40 40 0 1 1 34-61l10-8v32H62l11-11a27 27 0 1 0 4 22h13a40 40 0 0 1-40 26Z"/>',
   magnet: '<path d="M10 10h24v40a16 16 0 0 0 32 0V10h24v40a40 40 0 0 1-80 0ZM10 10h24v14H10Z"/>',
 }
 
@@ -30,6 +32,8 @@ export class Cards {
   /** Wall-clock second the cards went up: the wait must not stretch on a slow machine. */
   private since = 0
   private faces = new Map<string, string>()
+  /** The same portraits, the size of a stamp: for the end of a stop and for the board. */
+  readonly small: Partial<Record<Cls, string>> = {}
 
   constructor(private el: HTMLElement, private renderer: THREE.WebGLRenderer, private done: (i: number) => void) {
     addEventListener('keydown', e => {
@@ -43,9 +47,9 @@ export class Cards {
     })
   }
 
-  show(offer: Perk[], taken: Taken): void {
+  show(offer: Perk[], taken: Taken, title = 'Pick one'): void {
     this.since = performance.now() / 1000
-    this.el.innerHTML = '<h2>Pick one</h2><div class="hand"></div>'
+    this.el.innerHTML = `<h2>${title}</h2><div class="hand"></div>`
     offer.forEach((p, i) => {
       const b = document.createElement('button'), had = taken[p.id] ?? 0, who = p.cls ? CAST[p.cls] : null
       b.innerHTML = `<span class="art">${p.cls ? `<img alt="" src="${this.face(p.cls)}">` : `<svg viewBox="0 0 100 100" aria-hidden="true">${ICON[p.id] ?? ''}</svg>`}</span>
@@ -88,11 +92,11 @@ export class Cards {
     if (seen) return seen
     const W = 520, H = 440, r = this.renderer, top = model(CAST[cls].body).hi[1], glass = new Glass()
     glass.resize(W, H)
-    const keep = { haze: AIR.uHaze.value.clone(), tint: AIR.uSunTint.value.clone(), view: AIR.uSunView.value.clone(), late: AIR.uLate.value, far: AIR.uFar.value }
+    const keep = { haze: AIR.uHaze.value.clone(), tint: AIR.uSunTint.value.clone(), view: AIR.uSunView.value.clone(), late: AIR.uLate.value,  far: AIR.uFar.value }
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(22, W / H, 0.5, 60), body = new Body('person', cls, 0), sun = new THREE.DirectionalLight(), hemi = new THREE.HemisphereLight()
     for (let i = 0; i < 30; i++) body.pose(0, { speed: 0, aim: 0.55 })
     body.root.rotation.y = -0.5
-    skyAt(30, sun, hemi)
+    skyAt(30, sun, hemi, 'meadow')
     const from = new THREE.Vector3(2.4, 2.6, 1.4), fill = new THREE.DirectionalLight(0xffe9cf, 1.5)
     sun.position.copy(from)
     fill.position.set(-2, 1.4, 4)
@@ -125,6 +129,12 @@ export class Cards {
     back.material.dispose()
     const url = can.toDataURL('image/webp', 0.9)
     this.faces.set(cls, url)
+    const tiny = document.createElement('canvas')
+    tiny.width = tiny.height = 132
+    const t = tiny.getContext('2d')!
+    t.imageSmoothingQuality = 'high'
+    t.drawImage(can, (W - H * 0.8) / 2, H * 0.17, H * 0.8, H * 0.8, 0, 0, 132, 132)
+    this.small[cls] = tiny.toDataURL('image/webp', 0.86)
     return url
   }
 }

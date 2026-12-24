@@ -1,4 +1,4 @@
-// The five on the road: who they are, how they carry themselves, and how they hold what they shoot with.
+// The ten on the road: who they are, how they carry themselves, and how they hold what they shoot with.
 // Each one has to be told apart by outline alone, from above, in a crowd. Blue is what they share.
 import type { ModelName } from './models'
 import type { Cls } from './sim'
@@ -7,7 +7,7 @@ type V3 = [number, number, number]
 /** How a body moves. `splay` keeps the arms off a wide belly. */
 export interface Gait { bob: number; step: number; stride: number; lean: number; roll: number; nod: number; splay: number }
 /** Where the grip sits, from the point between the shoulders: [x, y, z] in metres, then how far the barrel dips and turns. `fore` is where the left hand goes along the barrel; without it, that arm is free. */
-export interface Hold { gun: ModelName; up: [V3, number, number]; low: [V3, number, number]; fore?: V3; muzzle: V3; twist: number }
+export interface Hold { gun: ModelName | null; up: [V3, number, number]; low: [V3, number, number]; fore?: V3; muzzle: V3; twist: number }
 export interface Role { name: string; gun: string; body: ModelName; gait: Gait; hold: Hold; joins: string[]; loses: string[] }
 
 export const CAST: Record<Cls, Role> = {
@@ -40,5 +40,35 @@ export const CAST: Record<Cls, Role> = {
     gait: { bob: 0.06, step: 0.8, stride: 3.6, lean: 0.18, roll: 0.07, nod: 0.05, splay: 0.3 },
     hold: { gun: 'pistol', up: [[-0.14, -0.06, 0.46], 0, 0], low: [[-0.34, -0.34, 0.22], 0.6, 0.1], muzzle: [0, 0.09, 0.32], twist: 0.2 },
     joins: ['Who is bleeding? Everyone. Good.'], loses: ['I only had two hands.'],
+  },
+  launcher: {
+    name: 'Nana', gun: 'Grenades', body: 'nana',
+    gait: { bob: 0.05, step: 0.75, stride: 4.2, lean: 0.06, roll: 0.16, nod: 0.04, splay: 0.42 },
+    hold: { gun: 'launcher', up: [[-0.16, -0.2, 0.4], -0.22, 0], low: [[-0.22, -0.4, 0.42], 0.3, 0.6], fore: [0, 0.02, 0.32], muzzle: [0, 0.17, 0.66], twist: -0.25 },
+    joins: ['Cover your ears, dear.', 'I brought biscuits. And these.'], loses: ['Such a nice kid.'],
+  },
+  flamer: {
+    name: 'Ash', gun: 'Flames', body: 'ash',
+    gait: { bob: 0.06, step: 0.72, stride: 2.8, lean: 0.12, roll: 0.09, nod: 0.05, splay: 0.36 },
+    hold: { gun: 'flamer', up: [[-0.22, -0.26, 0.4], 0, 0], low: [[-0.28, -0.44, 0.36], 0.35, 0.6], fore: [0, 0.13, 0.4], muzzle: [0, 0.24, 0.87], twist: -0.3 },
+    joins: ['Ten years putting them out.', 'Got a light? I do.'], loses: ['I should have got there first.'],
+  },
+  crossbow: {
+    name: 'Rook', gun: 'Crossbow', body: 'rook',
+    gait: { bob: 0.03, step: 0.85, stride: 2.7, lean: 0.2, roll: 0.03, nod: 0.02, splay: 0.08 },
+    hold: { gun: 'crossbow', up: [[-0.13, -0.1, 0.34], 0, 0], low: [[-0.2, -0.36, 0.3], 0.45, 0.6], fore: [0, 0.03, 0.32], muzzle: [0, 0.15, 0.73], twist: -0.35 },
+    joins: ['Quiet. They hear you breathing.'], loses: ['Rest. I will find the one who did it.'],
+  },
+  coil: {
+    name: 'Volt', gun: 'Coil', body: 'volt',
+    gait: { bob: 0.12, step: 1, stride: 3, lean: 0.1, roll: 0.06, nod: 0.12, splay: 0.16 },
+    hold: { gun: 'coil', up: [[-0.18, -0.16, 0.42], 0, 0], low: [[-0.28, -0.4, 0.34], 0.4, 0.4], fore: [0, 0.14, 0.24], muzzle: [0, 0.245, 0.58], twist: -0.25 },
+    joins: ['Do not touch the blue bit.', 'It only exploded twice!'], loses: ['No, no, no. Come back.'],
+  },
+  fists: {
+    name: 'Azul', gun: 'Fists', body: 'azul',
+    gait: { bob: 0.08, step: 0.85, stride: 2.5, lean: 0.2, roll: 0.1, nod: 0.04, splay: 0.22 },
+    hold: { gun: null, up: [[-0.17, 0.13, 0.36], 0, 0], low: [[-0.33, -0.36, 0.2], 0, 0], muzzle: [0, 0, 0], twist: 0 },
+    joins: ['Now it is a show.', 'Guns are for people without friends.'], loses: ['They fought well. Clap.'],
   },
 }

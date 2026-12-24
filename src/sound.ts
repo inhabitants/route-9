@@ -1,5 +1,8 @@
 // Every sound is synthesised on the spot. Nothing to download, nothing to license.
-import type { Cls, ZKind } from './sim'
+import type { Place } from './places'
+import { type Cls, isBoss, type ZKind } from './sim'
+
+const ROOTS: Record<Place, number[]> = { meadow: [41.2, 41.2, 49, 38.9], shore: [43.7, 43.7, 52, 58.3], snow: [36.7, 36.7, 43.7, 34.6] }
 
 export class Sound {
   private ac: AudioContext | null = null
@@ -49,6 +52,19 @@ export class Sound {
 
   toggle(): boolean { this.muted = !this.muted; if (this.ac) this.out.gain.value = this.muted ? 0 : 0.8; return this.muted }
 
+  private air: { f: BiquadFilterNode; g: GainNode; l: OscillatorNode; lg: GainNode; surf: GainNode } | null = null
+  private where: Place = 'meadow'
+  /** What the place sounds like when nobody is shooting: grass, the sea coming and going, or a thin cold wind. */
+  place(p: Place): void {
+    this.where = p
+    const a = this.air, t = this.ac?.currentTime ?? 0
+    if (!a) return
+    a.f.frequency.setTargetAtTime(p === 'snow' ? 760 : p === 'shore' ? 340 : 420, t, 0.6)
+    a.f.Q.setTargetAtTime(p === 'snow' ? 3.2 : 0.8, t, 0.6)
+    a.g.gain.setTargetAtTime(p === 'snow' ? 0.075 : p === 'shore' ? 0.025 : 0.045, t, 0.6)
+    a.lg.gain.setTargetAtTime(p === 'snow' ? 380 : 240, t, 0.6)
+    a.surf.gain.setTargetAtTime(p === 'shore' ? 0.06 : 0, t, 0.6)
+  }
   private wind(): void {
     const ac = this.ac!, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), l = ac.createOscillator(), lg = ac.createGain()
     s.buffer = this.noise; s.loop = true
@@ -58,6 +74,16 @@ export class Sound {
     l.connect(lg).connect(f.frequency)
     s.connect(f).connect(g).connect(this.out)
     s.start(); l.start()
+    // The sea: the same noise, breathing every nine seconds.
+    const w = ac.createBufferSource(), wf = ac.createBiquadFilter(), wg = ac.createGain(), surf = ac.createGain(), wl = ac.createOscillator(), wd = ac.createGain()
+    w.buffer = this.noise; w.loop = true; w.playbackRate.value = 0.8
+    wf.type = 'lowpass'; wf.frequency.value = 1500
+    wg.gain.value = 0.55; wl.frequency.value = 0.11; wd.gain.value = 0.45; surf.gain.value = 0
+    wl.connect(wd).connect(wg.gain)
+    w.connect(wf).connect(wg).connect(surf).connect(this.out)
+    w.start(); wl.start()
+    this.air = { f, g, l, lg, surf }
+    this.place(this.where)
   }
 
   private hiss(t: number, len: number, vol: number, type: BiquadFilterType, from: number, to: number, pan = 0, wet = 0.4): void {
@@ -98,15 +124,37 @@ export class Sound {
     if (c === 'shotgun') { this.hiss(t, 0.34, 0.75, 'lowpass', 5200 * k, 180, pan, 0.9); this.tone(t, 0.22, 0.7, 'sine', 150 * k, 38, pan, 0.4); this.hiss(t + 0.33, 0.05, 0.12, 'highpass', 2600, 2000, pan, 0); this.hiss(t + 0.45, 0.05, 0.14, 'highpass', 1900, 1500, pan, 0) }
     else if (c === 'rifle') { this.hiss(t, 0.26, 0.62, 'lowpass', 8200 * k, 300, pan, 1.2); this.tone(t, 0.16, 0.5, 'triangle', 240 * k, 46, pan, 0.6); this.hiss(t, 0.02, 0.5, 'highpass', 4200, 3600, pan, 0.3) }
     else if (c === 'smg') { this.hiss(t, 0.09, 0.24, 'bandpass', 2300 * k, 700, pan, 0.35); this.tone(t, 0.05, 0.2, 'triangle', 190 * k, 70, pan, 0) }
+    else if (c === 'crossbow') { this.tone(t, 0.13, 0.34, 'triangle', 330 * k, 120, pan, 0.3); this.hiss(t, 0.05, 0.3, 'bandpass', 3400, 900, pan, 0.2); this.hiss(t + 0.03, 0.16, 0.1, 'highpass', 3000, 6000, pan, 0.2) }
+    else if (c === 'launcher') { this.tone(t, 0.2, 0.75, 'sine', 190 * k, 52, pan, 0.4); this.hiss(t, 0.12, 0.3, 'lowpass', 1500, 200, pan, 0.4); this.hiss(t + 0.3, 0.04, 0.1, 'highpass', 2200, 1800, pan, 0) }
+    else if (c === 'flamer') { this.hiss(t, 0.26, 0.2, 'bandpass', 900 * k, 420, pan, 0.2); this.hiss(t, 0.2, 0.1, 'lowpass', 260, 90, pan, 0) }
+    else if (c === 'coil') { this.tone(t, 0.12, 0.22, 'square', 1900 * k, 140, pan, 0.4, 4200); this.hiss(t, 0.1, 0.34, 'highpass', 5200, 2200, pan, 0.4); this.tone(t, 0.2, 0.2, 'sawtooth', 110, 98, pan, 0.2, 900) }
+    else if (c === 'fists') { this.hiss(t, 0.11, 0.2, 'bandpass', 500, 1500 * k, pan, 0) }
     else { this.hiss(t, 0.15, 0.4, 'lowpass', 6000 * k, 320, pan, 0.6); this.tone(t, 0.09, 0.38, 'triangle', 210 * k, 58, pan, 0.2) }
+  }
+
+  /** A fist that landed. */
+  thud(pan: number): void { if (this.ac) { const t = this.ac.currentTime; this.tone(t, 0.12, 0.7, 'sine', 170, 48, pan, 0.2); this.hiss(t, 0.05, 0.4, 'lowpass', 2600, 500, pan, 0.2) } }
+  /** A crate on its way down, and the thump one second later. */
+  crate(pan: number): void { if (this.ac) { const t = this.ac.currentTime; this.tone(t, 1, 0.1, 'sine', 1500, 420, pan, 0.8, 5000); this.hiss(t + 0.98, 0.3, 0.5, 'lowpass', 1200, 90, pan, 0.5); this.tone(t + 0.98, 0.25, 0.6, 'sine', 110, 40, pan, 0.3) } }
+  splash(pan: number): void { if (this.ac) this.hiss(this.ac.currentTime, 0.16, 0.07, 'bandpass', 1400, 500, pan, 0.2) }
+  blast(pan: number): void { if (this.ac) { const t = this.ac.currentTime; this.hiss(t, 0.55, 0.75, 'lowpass', 2600, 60, pan, 0.8); this.tone(t, 0.4, 0.8, 'sine', 120, 30, pan, 0.3) } }
+  /** The boat on its back still has a horn. A snowball only has weight. */
+  charge(pan: number): void { if (this.ac) { const t = this.ac.currentTime; for (const f of [87, 130.8, 174.6]) this.tone(t, 0.95, 0.24, 'sawtooth', f, f * 0.97, pan, 1, 900) } }
+  /** The longer the streak, the higher it pays. */
+  bank(n: number, broken: boolean): void {
+    if (!this.ac) return
+    const t = this.ac.currentTime
+    if (broken) { this.tone(t, 0.35, 0.16, 'triangle', 392, 196, 0, 0.4, 2400); return }
+    const up = 2 ** (Math.min(12, Math.floor(n / 5) * 2) / 12)
+    ;[392, 494, 587, 784].forEach((f, i) => this.tone(t + i * 0.05, 0.35, 0.13, 'triangle', f * up, f * up, (i - 1.5) * 0.2, 0.5, 5200))
   }
 
   hit(pan: number): void { if (this.ac) this.hiss(this.ac.currentTime, 0.07, 0.17, 'lowpass', 1100 + Math.random() * 500, 180, pan, 0) }
 
   groan(k: ZKind, pan: number, vol = 1): void {
     if (!this.ac) return
-    const ac = this.ac, t = ac.currentTime, base = { walker: 92, turned: 120, crawler: 150, runner: 210, bloat: 58, stilt: 320, heap: 44 }[k] * (0.85 + Math.random() * 0.3)
-    const len = k === 'stilt' ? 1.1 : k === 'heap' ? 1.7 : 0.55 + Math.random() * 0.5
+    const ac = this.ac, t = ac.currentTime, base = { walker: 92, turned: 120, crawler: 150, runner: 210, bloat: 58, stilt: 320, heap: 44, surfer: 98, diver: 60, hull: 40, skier: 196, climber: 68, snowball: 50 }[k] * (0.85 + Math.random() * 0.3)
+    const len = k === 'stilt' ? 1.1 : isBoss(k) ? 1.7 : 0.55 + Math.random() * 0.5
     const o = ac.createOscillator(), v = ac.createOscillator(), vg = ac.createGain(), g = ac.createGain(), p = ac.createStereoPanner()
     o.type = 'sawtooth'
     o.frequency.setValueAtTime(base * 0.9, t)
@@ -116,7 +164,7 @@ export class Sound {
     vg.gain.value = base * 0.18
     v.connect(vg).connect(o.frequency)
     g.gain.setValueAtTime(0, t)
-    g.gain.linearRampToValueAtTime((k === 'heap' ? 0.5 : 0.2) * vol, t + len * 0.25)
+    g.gain.linearRampToValueAtTime((isBoss(k) ? 0.5 : 0.2) * vol, t + len * 0.25)
     g.gain.linearRampToValueAtTime(0, t + len)
     p.pan.value = pan
     for (const [f, q, a] of [[430, 5, 1], [980, 7, 0.5], [2300, 8, 0.16]] as const) {
@@ -131,10 +179,10 @@ export class Sound {
 
   kill(k: ZKind, pan: number): void {
     if (!this.ac) return
-    const t = this.ac.currentTime, big = k === 'heap' || k === 'stilt' || k === 'bloat'
+    const t = this.ac.currentTime, big = isBoss(k) || k === 'stilt' || k === 'bloat' || k === 'diver' || k === 'climber'
     this.hiss(t, big ? 0.5 : 0.2, big ? 0.6 : 0.3, 'lowpass', 900, 90, pan, 0.4)
     this.tone(t + 0.12, 0.18, big ? 0.6 : 0.3, 'sine', big ? 80 : 110, 34, pan, 0.1)
-    if (k === 'heap') this.groan('heap', pan, 1.4)
+    if (isBoss(k)) this.groan(k, pan, 1.4)
   }
 
   boom(pan: number): void {
@@ -175,10 +223,12 @@ export class Sound {
     while (this.beat < ac.currentTime + 0.15) {
       const t = this.beat, i = this.bar % 16, step = 60 / (92 + heat * 34) / 4
       if (on) {
-        const root = [41.2, 41.2, 49, 38.9][Math.floor(this.bar / 32) % 4]!
+        const root = ROOTS[this.where][Math.floor(this.bar / 32) % 4]!
         if (i % 8 === 0) { this.tone(t, 0.26, 0.5, 'sine', 118, 36, 0, 0.1); this.hiss(t, 0.03, 0.12, 'lowpass', 2400, 400, 0, 0) }
         if ([0, 3, 6, 8, 11, 14].includes(i)) this.tone(t, step * 1.7, 0.2, 'sawtooth', root * (i === 11 ? 1.5 : 1), root, 0, 0.1, 260 + heat * 620)
         if (heat > 0.22 && i % 4 === 2) this.hiss(t, 0.05, 0.07, 'highpass', 6500, 7500, 0.3, 0.1)
+        if (this.where === 'snow' && i % 8 === 4) this.tone(t, 0.9, 0.05, 'sine', root * [24, 28.5, 36, 32][(this.bar >> 3) % 4]!, root * 24, 0.4, 1.2, 9000) // ice, far off
+        if (this.where === 'shore' && i % 8 === 6) this.tone(t, 0.22, 0.09, 'triangle', root * [12, 13.5, 16, 10.7][(this.bar >> 3) % 4]!, root * 12, -0.35, 0.8, 2600)
         if (heat > 0.42 && (i === 4 || i === 12)) this.hiss(t, 0.16, 0.24, 'bandpass', 1500, 700, 0, 0.6)
         if (heat > 0.6 && i % 2 === 0) this.tone(t, 0.12, 0.05, 'square', root * [8, 9.5, 12, 9][(this.bar >> 1) % 4]!, root * 8, Math.sin(this.bar) * 0.6, 0.6, 1800)
         if (heat > 0.8 && i === 0) for (const k of [4, 4.76, 6]) this.tone(t, step * 15, 0.05, 'sawtooth', root * k, root * k, (k - 5) * 0.5, 1, 900)

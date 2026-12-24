@@ -44,7 +44,7 @@ def weights(o, c):
     for i, (p, q) in seg.items(): b = arm.edit_bones.new(f'b{i}'); b.head = V(p); b.tail = V(q)
     bpy.ops.object.mode_set(mode='OBJECT')
     k = o.copy(); k.data = o.data.copy(); bpy.context.collection.objects.link(k)
-    m = k.modifiers.new('r', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = .011
+    m = k.modifiers.new('r', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = c.get('voxel', .011)
     bpy.ops.object.select_all(action='DESELECT'); k.select_set(True); bpy.context.view_layer.objects.active = k
     bpy.ops.object.modifier_apply(modifier='r')
     A.select_set(True); bpy.context.view_layer.objects.active = A
@@ -68,13 +68,14 @@ def rules(P, W, c):
     """What the heat cannot know: hair and hats are head, a rucksack is chest, a hand is not a thigh."""
     x, y, z = np.abs(P[:, 0]), P[:, 1], P[:, 2]
     y0, wide = c['head']; h = np.clip((y - y0) / .03 + .5, 0, 1) * (x < wide) * (z > c.get('headz', -9)); W *= (1 - h)[:, None]; W[:, 2] += h * np.maximum(1, W.sum(1))
-    for b in c.get('chestbox', []):
-        k = (P[:, 0] > b[0]) & (P[:, 0] < b[1]) & (y > b[2]) & (y < b[3]) & (z > b[4]) & (z < b[5]); W[k] = 0; W[k, 1] = 1
     far = x > c['sh'][0] + .06
     arm = far & (np.abs(y - np.interp(x, [c['sh'][0], c['el'][0], c['wr'][0], .5], [c['sh'][1], c['el'][1], c['wr'][1], c['wr'][1] - .08])) < .11)
     W[np.ix_(arm, [0, 7, 8, 9, 10])] = 0
     W[P[:, 0] > .01, 9:11] *= 0 if 'leg' not in c else np.clip(1 - (P[P[:, 0] > .01, 0:1] - .01) / .03, 0, 1)
     W[P[:, 0] < -.01, 7:9] *= np.clip(1 - (-P[P[:, 0] < -.01, 0:1] - .01) / .03, 0, 1)
+    for bone, key in ((1, 'chestbox'), (0, 'hipbox'), (2, 'headbox')):
+        for b in c.get(key, []):
+            k = (P[:, 0] > b[0]) & (P[:, 0] < b[1]) & (y > b[2]) & (y < b[3]) & (z > b[4]) & (z < b[5]); W[k] = 0; W[k, bone] = 1
     W /= np.maximum(W.sum(1, keepdims=True), 1e-6)
     # four bones per vertex are enough
     s = np.sort(W, 1)[:, -4:-3]; W[W < np.maximum(s, .02)] = 0

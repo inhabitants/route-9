@@ -1,7 +1,8 @@
 // The living and the dead: a sculpted body each, eleven bones, and guns that are real things in real hands.
 import * as THREE from 'three'
 import { CAST } from './cast'
-import { bodyLook, bodyMaterial, thingMaterial } from './look'
+import { Build } from './geo'
+import { bodyLook, bodyMaterial, paintMaterial, thingMaterial } from './look'
 import { model, type ModelName } from './models'
 import type { Cls, ZKind } from './sim'
 
@@ -42,6 +43,19 @@ function gun(name: ModelName): THREE.Mesh {
   return g
 }
 
+let skis: { geo: THREE.BufferGeometry; mat: THREE.Material } | null = null
+/** Two planks, for whoever never got to the bottom of the run. */
+function ski(side: number): THREE.Mesh {
+  skis ??= { geo: new Build(6).box(0.13, 0.035, 1.75, 0xf2b631, 0, 0.03, 0.08).box(0.13, 0.03, 0.34, 0xf2b631, 0, 0.1, 1.08, { rx: -0.45 }).box(0.14, 0.05, 0.3, 0x2b3a4a, 0, 0.05, 0).geometry(), mat: paintMaterial() }
+  const m = new THREE.Mesh(skis.geo, skis.mat)
+  m.position.set(side * 0.2, 0, 0)
+  m.castShadow = true
+  return m
+}
+
+const WHOLE: Partial<Record<ZKind | 'person', 'heap' | 'hull' | 'snowball'>> = { heap: 'heap', hull: 'hull', snowball: 'snowball' }
+/** The middle of the snowball, and how far it is to the ground. */
+const BALL = 1.88
 const shape = (kind: ZKind | 'person', cls: Cls, v: number): ModelName =>
   kind === 'person' || kind === 'turned' ? CAST[cls].body : kind === 'crawler' ? (['walker1', 'walker2', 'walker3'] as const)[v % 3]! : kind === 'walker' ? (['walker1', 'walker2', 'walker3'] as const)[v % 3]! : kind
 
@@ -60,14 +74,20 @@ export class Body {
   private other: THREE.Mesh | null = null
   private shift = 0
   private skeleton: THREE.Skeleton | null = null
+  private skis: THREE.Mesh[] = []
+  private roll = 0
+  private left = false
+  private lastKick = 0
 
   constructor(readonly kind: ZKind | 'person', readonly cls: Cls, variant: number) {
-    const name = shape(kind, cls, variant), m = model(name), l = this.look, heap = kind === 'heap'
-    this.mat = bodyMaterial(m.map, l, heap)
-    if (heap) {
+    const name = shape(kind, cls, variant), m = model(name), l = this.look, solid = WHOLE[kind]
+    this.mat = bodyMaterial(m.map, l, solid ?? (name === 'azul' ? 'cape' : 'body'))
+    if (solid) {
       const g = new THREE.Mesh(m.geo, this.mat)
       g.castShadow = g.receiveShadow = true
       g.frustumCulled = false
+      if (kind === 'snowball') g.position.y = BALL
+      if (kind === 'hull') l.glow.value = 0.8
       this.root.add(g)
       return
     }
@@ -85,16 +105,18 @@ export class Body {
     mesh.castShadow = mesh.receiveShadow = true
     mesh.frustumCulled = false
     this.root.add(mesh)
-    if (kind === 'walker' || kind === 'crawler' || kind === 'runner') {
+    if (kind === 'walker' || kind === 'crawler' || kind === 'runner' || kind === 'surfer' || kind === 'skier') {
       // The same three people, never the same twice: how tall, how faded, what colour the shirt was.
       const k = (n: number) => ((variant * n + 7) % 17) / 16
-      l.tint.value.set((k(5) - 0.5) * (kind === 'runner' ? 0.2 : 0.55), 0.75 + k(11) * 0.35, 0.98 + k(3) * 0.3)
+      l.tint.value.set((k(5) - 0.5) * (kind === 'runner' ? 0.2 : kind === 'surfer' ? 0.9 : kind === 'skier' ? 1.1 : 0.55), 0.75 + k(11) * 0.35, 0.98 + k(3) * 0.3)
       this.root.scale.setScalar(0.93 + k(7) * 0.16)
     }
     if (kind === 'bloat') l.glow.value = 0.9
+    if (kind === 'diver') l.glow.value = 0.7
+    if (kind === 'skier') { this.skis = [ski(1), ski(-1)]; this.root.add(...this.skis) }
     if (kind === 'turned') l.rot.value = 1
     if (kind === 'crawler') for (const i of [7, 9]) this.bones[i]!.scale.setScalar(0.02) // only the upper half made it
-    if (kind === 'person') { l.tint.value.set(0, 1.08, 1.22); this.held = gun(CAST[cls].hold.gun); this.root.add(this.held) }
+    if (kind === 'person') { l.tint.value.set(0, 1.08, 1.22); const g = CAST[cls].hold.gun; if (g) { this.held = gun(g); this.root.add(this.held) } }
   }
 
   private turn(i: number, x: number, y = 0, z = 0): void { this.bones[i]!.rotation.set(x, y, z) }
@@ -115,7 +137,7 @@ export class Body {
   muzzle(to: THREE.Vector3, second = false): THREE.Vector3 {
     const g = second && this.other ? this.other : this.held
     this.root.updateMatrixWorld()
-    return g ? g.localToWorld(to.set(...CAST[this.cls].hold.muzzle)) : to.copy(this.root.position).setY(1.3)
+    return g ? g.localToWorld(to.set(...CAST[this.cls].hold.muzzle)) : this.root.localToWorld(to.set(0, 1.35, 0.95))
   }
 
   /** speed in m/s; aim 0..1; swing 0..1 through an attack; fall 0..1 when dying. */
@@ -124,6 +146,19 @@ export class Body {
     const G = CAST[this.cls].gait
     this.phase += dt * o.speed * (k === 'stilt' ? 1.7 : k === 'person' ? G.stride : 2.5)
     const p = this.phase
+    if (k === 'snowball') {
+      this.roll += o.speed * dt / BALL
+      const g = this.root.children[0]!
+      g.rotation.set(this.roll, 0, 0)
+      g.scale.setScalar(1 - fall * 0.4)
+      return
+    }
+    if (k === 'hull') {
+      this.look.sway.value.set(t, p, sw, fall)
+      this.root.children[0]!.rotation.set(sw * 0.16, Math.sin(p * 0.3) * 0.08, Math.sin(p * 0.75) * 0.06)
+      return
+    }
+    if (CAST[this.cls].body === 'azul') this.look.sway.value.set(fall || o.cower ? 0 : run, t, 0, 0)
     if (k === 'heap') {
       this.look.sway.value.set(t, p, sw, fall)
       this.root.children[0]!.rotation.set(sw * 0.24, Math.sin(p * 0.35) * 0.3, Math.sin(p * 0.9) * 0.07)
@@ -139,16 +174,27 @@ export class Body {
       if (fall) b[0]!.position.y = 0.2 - fall * 0.05
       return
     }
-    const step = k === 'person' ? G.step : k === 'runner' ? 1.05 : k === 'stilt' ? 0.42 : 0.52
+    if (k === 'skier') {
+      // Crouched, knees together, pushing with poles it lost long ago.
+      const push = Math.sin(p * 0.9), w = sw * 1.1
+      b[0]!.position.y = hip - 0.2 + Math.abs(push) * 0.03
+      R(0, 0.5, 0, push * 0.1); R(1, 0.25 - w * 0.5, push * 0.1); R(2, -0.62 - w * 0.2, 0, Math.sin(t * 2.3) * 0.14)
+      R(7, -1.05, 0, 0.05); R(8, 1.05); R(9, -1.05, 0, -0.05); R(10, 1.05)
+      R(3, -0.9 + push * 0.7 - w * 1.2, 0, 0.3); R(4, -0.5); R(5, -0.9 + push * 0.7 - w * 1.2, 0, -0.3); R(6, -0.5)
+      for (const q of this.skis) { q.position.y = 0.02 + fall * 0.3; q.rotation.x = -fall * 0.9 }
+    }
+    if (k !== 'skier') {
+    const step = k === 'person' ? G.step : k === 'runner' ? 1.05 : k === 'stilt' ? 0.42 : k === 'diver' || k === 'climber' ? 0.62 : 0.52
     R(7, -s * step * run); R(8, Math.max(0, c) * step * 1.15 * run + 0.03)
     R(9, s * step * run); R(10, Math.max(0, -c) * step * 1.15 * run + 0.03)
-    if (k === 'person') this.person(o, run, s, c, t)
+    }
+    if (k === 'skier') { /* already on its way down */ } else if (k === 'person') this.person(o, run, s, c, t)
     else if (k === 'stilt') {
       const w = sw > 0 ? Math.sin(Math.min(1, sw) * Math.PI * 0.5) : 0
       R(0, 0.12); R(1, 0.3 - w * 0.6, 0, s * 0.07); R(2, -0.35 + Math.sin(t * 3.1) * 0.1, Math.sin(t * 1.3) * 0.4, Math.sin(t * 7) * 0.05)
       R(3, -0.45 + s * 0.35 - w * 2.1, 0, 0.16); R(4, -0.35 - w * 0.3); R(5, -0.45 - s * 0.35 - w * 2.1, 0, -0.16); R(6, -0.35 - w * 0.3)
     } else {
-      const fast = k === 'runner', wide = k === 'bloat' ? 0.55 : k === 'turned' ? 0.1 + G.splay : 0.1, arms = fast ? -0.6 : k === 'bloat' ? -0.7 : -1.15, w = sw * 0.75
+      const fast = k === 'runner', wide = k === 'bloat' ? 0.55 : k === 'diver' || k === 'climber' ? 0.32 : k === 'turned' ? 0.1 + G.splay : 0.1, arms = fast ? -0.6 : k === 'bloat' ? -0.7 : k === 'climber' ? -0.35 + s * 0.3 * run : k === 'diver' ? -0.8 : -1.15, w = sw * (k === 'climber' ? 2.1 : 0.75)
       R(0, fast ? 0.35 : 0.08, 0, s * 0.09)
       R(1, (fast ? 0.35 : 0.2) - w * 0.5, Math.sin(t * 0.9) * 0.15, s * 0.1); R(2, -0.12 - w * 0.2, 0, 0.16 + Math.sin(t * 1.7) * 0.12)
       R(3, arms + Math.sin(t * 1.4) * 0.16 + (fast ? s * 1.1 : 0) - w, 0, wide); R(4, -0.35)
@@ -173,6 +219,7 @@ export class Body {
     R(3, s * 0.85 * run - 0.05 - low * 2.2, 0, G.splay + 0.05 * idle); R(4, -0.3 - 0.75 * run - low)
     R(5, -0.3 - low * 2.2, 0, -G.splay); R(6, -0.5 - low)
     if (low) { b[0]!.position.y = r.rest[0]!.y * (1 - low * 0.42); R(7, -1.35 * low); R(8, 1.9 * low); R(9, -0.9 * low); R(10, 1.9 * low) }
+    if (!H.gun) { this.guard(aim, kick, run, s, low || (o.fall ?? 0)); return }
     const g = this.held!
     if (this.twin && !this.other) { this.other = gun(H.gun); this.root.add(this.other) }
     g.visible = !low && !o.fall
@@ -192,6 +239,24 @@ export class Body {
     this.reach(5, g.position.clone(), elbow, chest.clone(), 1)
     if (H.fore) this.reach(3, V().set(...H.fore).applyMatrix4(M2), elbow.set(0.5, -1, -0.1), chest.clone(), 1)
     else if (this.twin) { put(this.other!, -1); this.reach(3, this.other!.position.clone(), elbow.set(0.55, -1, -0.25), chest.clone(), 1) }
+  }
+
+  /** No gun: fists up, and one of them goes out with every blow. */
+  private guard(aim: number, kick: number, run: number, s: number, off: number): void {
+    const b = this.bones, r = this.rig!, H = CAST[this.cls].hold, G = CAST[this.cls].gait
+    if (kick > this.lastKick + 0.3) this.left = !this.left
+    this.lastKick = kick
+    if (off) return
+    const out = Math.sin(Math.min(1, kick) * Math.PI * 0.5), turn = (this.left ? -1 : 1) * out * 0.7
+    b[1]!.rotation.y += turn * aim
+    b[0]!.updateMatrix(); b[1]!.updateMatrix()
+    const chest = M.multiplyMatrices(b[0]!.matrix, b[1]!.matrix).clone(), base = r.mid + b[0]!.position.y - r.rest[0]!.y - Math.sin(G.lean * run) * 0.08, ahead = Math.sin(G.lean * run) * r.mid * 0.45
+    for (const side of [1, -1]) {
+      // side 1 is the right hand (x < 0)
+      const go = (side === 1) !== this.left ? out : 0, [u] = H.up, [l] = H.low, mix = (a: number, q: number) => q + (a - q) * aim
+      const to = V().set(mix(u[0], l[0]) * side * (1 - go * 0.75), base + mix(u[1], l[1]) + s * side * 0.05 * run + go * 0.12, mix(u[2], l[2] + s * side * 0.22 * run) + ahead + go * 0.52)
+      this.reach(side === 1 ? 5 : 3, to, V().set(-0.8 * side, -0.8, -0.2), chest, 1)
+    }
   }
 
   dispose(): void {
