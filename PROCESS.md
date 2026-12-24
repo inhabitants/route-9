@@ -20,3 +20,23 @@ Bots at the end of the day (24 runs each):
 | Good | 110 s | 96% | 4.6 | 6.1 | 16 |
 
 **Not known yet:** how hard it feels to a person, and how it runs on a tablet.
+
+## 24 December 2026, later: painted, with cards and a cast
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **What the person directing said after playing:** the enemies, the weapons and the way it gets harder were good; the pixel, comic-book look was not, it should be more artistic; picking up canisters should pause the game and offer three upgrades; the squad had no personality.
+- **Look:** the low resolution, dithering and black outline are gone. Bodies are rounded. The scene is painted by an edge-following brush filter, in three candidate styles (oil, ink, gold leaf). The person picks one; the other two go.
+- **Cards:** each full bar stops the clock and offers three upgrades, some for one person's gun, some for everyone. If nobody chooses in 10 seconds, the marked one is taken.
+- **Cast:** Dot, Bull, Spike, Vesper and Doc, each with their own outline, walk and lines.
+- **Balance:** the cards made it easier, so the dead now toughen twice as fast after 25 seconds.
+
+| Player (24 runs each, cards picked at random) | Median run | On the bus | People saved | Deaths per run |
+|---|---|---|---|---|
+| Stands still | 30 s | 0% | 0 | 5.2 |
+| Clumsy | 111 s | 92% | 2.6 | 6.3 |
+| Average | 112 s | 88% | 4.4 | 3.8 |
+| Good | 110 s | 96% | 4.4 | 6.2 |
+
+- **Cost:** about 12 ms a frame at 1280x720 in the busiest moment, on an RTX 3070. A slower machine paints fewer rows.
+
+**Not known yet:** how it runs on a real tablet or phone.

@@ -51,7 +51,7 @@ function prop(b: Build, p: Prop): void {
       break
     case 'pole':
       b.cyl(0.09, 0.14, 6.4, 0x3b2b1f, 0, 3.2, 0, { rz: (r() - 0.5) * 0.12 }).box(0.12, 0.12, 1.9, 0x3b2b1f, 0, 5.9, 0).box(0.1, 0.1, 1.3, 0x3b2b1f, 0, 5.4, 0)
-      for (const z of [-0.8, 0.8]) b.box(CHUNK, 0.025, 0.025, 0x14100e, CHUNK / 2, 5.95, z)
+      for (const z of [-0.8, 0.8]) b.box(CHUNK, 0.045, 0.045, 0x2a201a, CHUNK / 2, 5.95, z)
       break
     case 'tree': tree(b, r); break
     case 'rock':
@@ -139,5 +139,5 @@ export function campGeometry(): THREE.BufferGeometry {
 export function itemGeometry(kind: 'cell' | 'med'): THREE.BufferGeometry {
   const b = new Build(3)
   if (kind === 'cell') return b.cyl(0.075, 0.075, 0.24, 0x4fc3ff, 0, 0, 0, { glow: 1.5 }).cyl(0.085, 0.085, 0.05, 0x1c2229, 0, 0.13, 0).cyl(0.085, 0.085, 0.05, 0x1c2229, 0, -0.13, 0).geometry()
-  return b.box(0.5, 0.34, 0.34, 0xeef2f2, 0, 0, 0, { glow: 0.35 }).box(0.1, 0.26, 0.36, 0x1e8cf0, 0, 0, 0.01, { glow: 0.8 }).box(0.26, 0.1, 0.36, 0x1e8cf0, 0, 0, 0.012, { glow: 0.8 }).geometry()
+  return b.box(0.5, 0.34, 0.34, 0xeef2f2, 0, 0, 0, { glow: 0.12 }).box(0.11, 0.26, 0.37, 0x1e8cf0, 0, 0, 0, { glow: 0.5 }).box(0.3, 0.1, 0.37, 0x1e8cf0, 0, 0, 0, { glow: 0.5 }).box(0.11, 0.37, 0.28, 0x1e8cf0, 0, 0, 0, { glow: 0.5 }).box(0.34, 0.37, 0.1, 0x1e8cf0, 0, 0, 0, { glow: 0.5 }).geometry()
 }

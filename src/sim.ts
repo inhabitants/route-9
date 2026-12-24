@@ -1,6 +1,7 @@
 // The rules. No screen, no sound: a run is a seed plus a stream of directions, so bots can play
 // hundreds of runs in Node and tell us whether the game is fair before a person does.
 import { blocked, eachSolid, isFree, nearestRoad, rng } from './map'
+import { deal, type Perk, type PerkId, type Taken } from './perks'
 
 export type Cls = 'pistol' | 'shotgun' | 'rifle' | 'smg' | 'medic'
 export type ZKind = 'walker' | 'crawler' | 'runner' | 'bloat' | 'stilt' | 'heap' | 'turned'
@@ -55,6 +56,7 @@ export type Ev =
   | { type: 'rescue'; id: number; cls: Cls; n: number }
   | { type: 'item'; kind: Item['kind'] }
   | { type: 'level'; level: number }
+  | { type: 'perk'; id: PerkId; cls: Cls | null }
   | { type: 'heal'; id: number }
   | { type: 'boom'; x: number; z: number }
   | { type: 'spawn'; id: number; kind: ZKind }
@@ -80,6 +82,9 @@ export class Sim {
   rescued = 0
   cells = 0
   level = 0
+  /** Three cards on offer. While they are up, nothing moves and the clock stands still. */
+  offer: Perk[] | null = null
+  taken: Taken = {}
   points = 0
   heading = 0
   camp: { x: number; z: number } | null = null
@@ -106,8 +111,36 @@ export class Sim {
   get leader(): Person { return this.team[0] ?? this.fallen[this.fallen.length - 1]! }
   get score(): number { return this.points + Math.floor(this.t) }
 
+  private has(id: PerkId): number { return this.taken[id] ?? 0 }
+  get life(): number { return RULES.hp + this.has('life') }
+  get speed(): number { return RULES.speed * (1 + this.has('legs') * 0.12) }
+
+  /** Take one of the three. The squad gets a breath before anything can bite again. */
+  pick(i: number): Perk | null {
+    const p = this.offer?.[i]
+    if (!p) return null
+    this.taken[p.id] = this.has(p.id) + 1
+    this.offer = null
+    if (p.id === 'life' || p.id === 'patch') for (const q of this.team) q.hp = this.life
+    for (const q of this.team) q.safe = Math.max(q.safe, 0.8)
+    this.events.push({ type: 'perk', id: p.id, cls: p.cls ?? null })
+    return p
+  }
+
+  /** The gun as it is now, with every card on it. */
+  gun(cls: Cls): Gun {
+    const g = { ...GUN[cls] }, h = (id: PerkId) => this.has(id)
+    g.rate *= (1 + h('rate') * 0.2) * (cls === 'smg' ? 1 + h('belt') * 0.4 : 1)
+    g.range *= 1 + h('range') * 0.2
+    g.dmg *= (1 + this.level * 0.06) * (1 + h('hard') * 0.2)
+    if (cls === 'pistol') { g.dmg *= 1 + h('hollow') * 0.6; g.pellets += h('both') }
+    if (cls === 'shotgun') { g.pellets += h('shells') * 3; g.dmg *= 1 + h('slam') * 0.3; g.kick *= 1 + h('slam') }
+    if (cls === 'rifle') { g.pierce += h('through') * 2; g.dmg *= 1 + h('through') * 0.25 }
+    return g
+  }
+
   private person(cls: Cls, x: number, z: number, state: Person['state']): Person {
-    return { id: this.next++, cls, x, z, vx: 0, vz: 0, face: 0, hp: RULES.hp, cool: 0.4, safe: 0, state, t: 0, aim: 0, healT: 5 }
+    return { id: this.next++, cls, x, z, vx: 0, vz: 0, face: 0, hp: this.life, cool: 0.4, safe: 0, state, t: 0, aim: 0, healT: 5 }
   }
 
   private free(x: number, z: number, r: number): { x: number; z: number } {
@@ -121,7 +154,7 @@ export class Sim {
 
   addZed(kind: ZKind, x: number, z: number, from = 0): Zed {
     const s = ZED[kind]
-    const grow = kind === 'turned' ? 1 : 1 + Math.max(0, this.t - 25) * 0.011
+    const grow = kind === 'turned' ? 1 : 1 + Math.max(0, this.t - 25) * 0.022 // keeps pace with the cards
     const zed: Zed = {
       id: this.next++, kind, x, z, vx: 0, vz: 0, face: this.r() * 6.28, hp: s.hp * grow, max: s.hp * grow,
       wind: 0, rest: 0, dodge: 0, side: this.r() < 0.5 ? -1 : 1, hurt: 0, spill: 0, from,
@@ -136,7 +169,13 @@ export class Sim {
   }
 
   step(dt: number, input: Input): void {
-    if (this.over !== 'no') return
+    if (this.over !== 'no' || this.offer) return
+    if (this.team.length && this.cells >= (LEVELS[this.level] ?? 1e9)) {
+      this.level++
+      this.offer = deal(this.r, this.team.map(p => p.cls), this.taken)
+      this.events.push({ type: 'level', level: this.level })
+      return
+    }
     this.t += dt
     this.moveTeam(dt, input)
     this.shoot(dt)
@@ -157,8 +196,8 @@ export class Sim {
     const m = Math.hypot(input.x, input.z)
     const k = m > 1 ? 1 / m : 1
     const ease = 1 - Math.exp(-dt * 14)
-    L.vx += (input.x * k * RULES.speed - L.vx) * ease
-    L.vz += (input.z * k * RULES.speed - L.vz) * ease
+    L.vx += (input.x * k * this.speed - L.vx) * ease
+    L.vz += (input.z * k * this.speed - L.vz) * ease
     if (m > 0.2) {
       const want = Math.atan2(input.x, input.z)
       this.heading += angle(want - this.heading) * (1 - Math.exp(-dt * 5))
@@ -174,7 +213,7 @@ export class Sim {
         const d = still ? 1.45 : 1.35 + 0.75 * Math.floor((i - 1) / 2) + (i % 2) * 0.3
         let tx = L.x + Math.sin(a) * d - p.x, tz = L.z + Math.cos(a) * d - p.z
         const td = Math.hypot(tx, tz)
-        const sp = Math.min(RULES.speed * 1.18, td * 4.2)
+        const sp = Math.min(this.speed * 1.18, td * 4.2)
         if (td > 0.01) { tx = tx / td * sp; tz = tz / td * sp }
         for (const z of this.zeds) {
           const dx = p.x - z.x, dz = p.z - z.z, q = Math.hypot(dx, dz) || 1, safe = ZED[z.kind].r + 1.25
@@ -219,11 +258,10 @@ export class Sim {
   }
 
   private shoot(dt: number): void {
-    const rate = 1 + this.level * 0.07, power = 1 + this.level * 0.13
     const L = this.team[0]
-    const pace = L && Math.hypot(L.vx, L.vz) > 1.5 ? RULES.runFire : 1
+    const pace = L && Math.hypot(L.vx, L.vz) > 1.5 ? [RULES.runFire, 0.7, 0.88][this.has('steady')]! : 1
     for (const p of this.team) {
-      const g = GUN[p.cls]
+      const g = this.gun(p.cls)
       p.cool -= dt * pace
       p.aim = Math.max(0, p.aim - dt)
       let best: Zed | null = null, bd = g.range
@@ -234,24 +272,24 @@ export class Sim {
       if (best) {
         p.face = Math.atan2(best.x - p.x, best.z - p.z)
         p.aim = 0.5
-        if (p.cool <= 0) { p.cool = 1 / (g.rate * rate) * (0.92 + this.r() * 0.16); this.fire(p, best, g, power) }
+        if (p.cool <= 0) { p.cool = 1 / g.rate * (0.92 + this.r() * 0.16); this.fire(p, best, g) }
       } else if (Math.hypot(p.vx, p.vz) > 0.5) {
         p.face += angle(Math.atan2(p.vx, p.vz) - p.face) * (1 - Math.exp(-dt * 12))
       }
       if (p.cls === 'medic') {
         p.healT -= dt
         if (p.healT <= 0) {
-          const hurt = this.team.filter(q => q.hp < RULES.hp).sort((a, b) => a.hp - b.hp)[0]
-          if (hurt) { hurt.hp = Math.min(RULES.hp, hurt.hp + 1); this.events.push({ type: 'heal', id: hurt.id }); p.healT = 9 } else p.healT = 1
+          const hurt = this.team.filter(q => q.hp < this.life).sort((a, b) => a.hp - b.hp)[0]
+          if (hurt) { hurt.hp = Math.min(this.life, hurt.hp + 1); this.events.push({ type: 'heal', id: hurt.id }); p.healT = 9 / 2 ** this.has('hands') } else p.healT = 1
         }
       }
     }
   }
 
-  private fire(p: Person, target: Zed, g: Gun, power: number): void {
+  private fire(p: Person, target: Zed, g: Gun): void {
     const base = Math.atan2(target.x - p.x, target.z - p.z)
     for (let i = 0; i < g.pellets; i++) {
-      const fan = g.pellets > 1 ? ((i + 0.5) / g.pellets - 0.5) * 0.62 : 0
+      const fan = g.pellets > 1 ? ((i + 0.5) / g.pellets - 0.5) * (p.cls === 'pistol' ? 0.22 : 0.62) : 0
       const a = base + fan + (this.r() < g.acc ? 0 : (this.r() - 0.5) * 0.5)
       const dx = Math.sin(a), dz = Math.cos(a)
       const hits = this.zeds
@@ -264,7 +302,7 @@ export class Sim {
         .slice(0, g.pierce)
       const end = hits.length === g.pierce || (hits.length && g.pierce === 1) ? hits[hits.length - 1]!.along : g.range + 1
       this.events.push({ type: 'shot', id: p.id, cls: p.cls, x: p.x, z: p.z, tx: p.x + dx * end, tz: p.z + dz * end, hit: hits.length > 0 })
-      for (const h of hits) this.hurt(h.z, g.dmg * power, dx, dz, g.kick)
+      for (const h of hits) this.hurt(h.z, g.dmg, dx, dz, g.kick)
     }
   }
 
@@ -394,8 +432,8 @@ export class Sim {
       let best = 1e9, who: Person | null = null
       for (const p of this.team) { const d = Math.hypot(p.x - it.x, p.z - it.z); if (d < best) { best = d; who = p } }
       if (!who) continue
-      if (it.kind === 'med' && !this.team.some(p => p.hp < RULES.hp)) { it.pull = 0; continue }
-      if (best < 2.3 || it.pull > 0) {
+      if (it.kind === 'med' && !this.team.some(p => p.hp < this.life)) { it.pull = 0; continue }
+      if (best < 2.3 * 2 ** this.has('magnet') || it.pull > 0) {
         it.pull = Math.min(1, it.pull + dt * 3)
         const v = 4 + it.pull * 12, d = Math.max(best, 0.01)
         it.x += (who.x - it.x) / d * v * dt
@@ -405,11 +443,10 @@ export class Sim {
         it.t = -1
         this.events.push({ type: 'item', kind: it.kind })
         if (it.kind === 'med') {
-          for (const p of this.team) p.hp = RULES.hp
+          for (const p of this.team) p.hp = this.life
         } else {
           this.cells++
           this.points += 2
-          if (this.cells >= (LEVELS[this.level] ?? 1e9)) { this.level++; this.events.push({ type: 'level', level: this.level }) }
         }
       }
     }
@@ -445,7 +482,7 @@ export class Sim {
       if (Math.hypot(p.x - L.x, p.z - L.z) < 1.5) {
         this.lost = this.lost.filter(q => q !== p)
         p.state = 'team'
-        p.hp = RULES.hp
+        p.hp = this.life
         p.safe = 1
         this.team.push(p)
         this.joined++

@@ -39,7 +39,10 @@ Built with three.js, TypeScript and Vite. Every model, texture and sound is made
 | `src/sim.ts` | All the rules, no drawing. Same seed, same run. |
 | `src/map.ts` | The endless world as data |
 | `src/bodies.ts`, `src/props.ts` | People, the dead, cars, signs, the bus |
-| `src/stage.ts` | Camera, dusk light, the low-resolution outlined look |
+| `src/stage.ts` | Camera, dusk light, the ground |
+| `src/post.ts`, `src/art.ts` | The painting itself: oil, ink or gold leaf (`?art=`, or P while playing) |
+| `src/cast.ts` | The five people: body, clothes, walk, voice |
+| `src/perks.ts`, `src/cards.ts` | The pause with three upgrades: rules, then screen |
 | `src/sound.ts` | Every sound, synthesised |
 | `check/bots.ts` | The difficulty check |
 

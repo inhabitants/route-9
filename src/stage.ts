@@ -1,8 +1,9 @@
-// Camera, light, ground and the final pass. The world is drawn small, outlined, squeezed into few
-// colours and blown up without smoothing: the look of a pre-rendered sprite, with live light on it.
+// Camera, light and ground. What the picture is made of (oil, ink, gold leaf) lives in post.ts and art.ts.
 import * as THREE from 'three'
+import { ART, artNow, SKIES } from './art'
 import { groundMaterial, skinMaterial } from './geo'
 import { chunkAt, chunkOf } from './map'
+import { Painter } from './post'
 import { chunkGeometry } from './props'
 
 const AZ = 0.52, EL = 0.66 // an uneven, three-quarter view: 30 degrees one way, 60 the other
@@ -12,51 +13,6 @@ export const VIEW = { height: 13.5, minWidth: 11.5 }
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const ease = (v: number) => { const k = clamp01(v); return k * k * (3 - 2 * k) }
-
-interface Sky { at: number; sun: THREE.Color; power: number; high: number; sky: THREE.Color; land: THREE.Color; fill: number; tint: THREE.Color }
-const sky = (at: number, sun: number, power: number, high: number, s: number, land: number, fill: number, tint: number): Sky =>
-  ({ at, sun: new THREE.Color(sun), power, high, sky: new THREE.Color(s), land: new THREE.Color(land), fill, tint: new THREE.Color(tint) })
-// The run is one dusk: gold, red, then dark by the time the bus is due.
-const SKIES = [
-  sky(0, 0xffc07a, 5.2, 0.52, 0x9fb4dc, 0x7a5030, 1.55, 0xfff2df),
-  sky(38, 0xff9650, 4.8, 0.36, 0x8f94c4, 0x6b3f2a, 1.35, 0xffe6cd),
-  sky(64, 0xff6a3c, 3.6, 0.24, 0x7f78b8, 0x5c3434, 1.75, 0xffdcd0),
-  sky(84, 0xb9c8b6, 2.1, 0.6, 0x7a8b88, 0x383833, 1.75, 0xebf2ea),
-  sky(400, 0xb9c8b6, 2.1, 0.6, 0x7a8b88, 0x383833, 1.75, 0xebf2ea),
-]
-
-const POST = /* glsl */`
-precision highp float;
-uniform sampler2D tColor, tDepth; uniform vec2 uPx; uniform float uFar, uNight, uHurt, uTime, uFlat; uniform vec3 uTint; uniform vec2 uEye;
-varying vec2 vUv;
-float D(vec2 o){ return texture2D(tDepth, vUv+o*uPx).x*uFar; }
-float bayer(vec2 p){ vec2 a=floor(mod(p,4.)); float v=0.;
-  vec2 b=floor(a/2.), c=mod(a,2.); v = mod(c.x*2.+c.y*3.,4.)*4. + mod(b.x*2.+b.y*3.,4.); return (v+.5)/16.-.5; }
-vec3 toe(vec3 x){ x*=.92; return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
-void main(){
-  vec3 c=texture2D(tColor,vUv).rgb;
-  float d=D(vec2(0)), e=0., l=0.;
-  float a1=D(vec2(1,0))-d, a2=D(vec2(-1,0))-d, a3=D(vec2(0,1))-d, a4=D(vec2(0,-1))-d;
-  e=max(max(a1,a2),max(a3,a4));
-  float line=smoothstep(.28,.5,e);
-  vec3 g=vec3(0); // a little bloom, only from what really glows
-  for(int i=0;i<8;i++){ float t=float(i)*.785+.3; vec2 o=vec2(cos(t),sin(t)); g+=max(texture2D(tColor,vUv+o*uPx*3.).rgb-1.05,0.)+max(texture2D(tColor,vUv+o*uPx*7.).rgb-1.05,0.)*.6; }
-  c+=min(g*.11,vec3(.7));
-  c*=mix(1.,.24,line);
-  c*=uTint;
-  float r=length((vUv-uEye)*vec2(uPx.y/uPx.x,1.));
-  c*=1.-smoothstep(.32,.95,r)*mix(.34,.6,uNight);
-  c=toe(c*1.18);
-  c=pow(c,vec3(1./2.2));
-  float lum=dot(c,vec3(.3,.59,.11)), blue=clamp((c.b-max(c.r,c.g*.92))*5.,0.,1.);
-  c=mix(mix(vec3(lum),c,mix(.86,.7,uNight)),mix(vec3(lum),c,1.22),blue);
-  c=mix(c,c*vec3(1.04,1.,.93)+vec3(.012,.0,.02)*(1.-lum),1.-uNight);
-  c.r+=uHurt*smoothstep(.25,.8,r)*.6; c.gb*=1.-uHurt*smoothstep(.2,.8,r)*.7;
-  float n=bayer(gl_FragCoord.xy);
-  float q=18.; c=floor(c*q+n*.85+.5)/q;
-  c=mix(c,vec3(lum*.55+.02,lum*.5+.02,lum*.52+.05),uFlat);
-  gl_FragColor=vec4(c,1.);
-}`
 
 export class Stage {
   readonly scene = new THREE.Scene()
@@ -73,11 +29,9 @@ export class Stage {
   private ground: THREE.Mesh
   private chunks = new Map<string, THREE.Mesh | null>()
   private chunkMat = skinMaterial()
-  private target!: THREE.WebGLRenderTarget
-  private post: THREE.ShaderMaterial
-  private postScene = new THREE.Scene()
-  private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
-  lines = 430
+  readonly painter = new Painter(FAR - 1)
+  /** How many rows of pixels get painted; a weak machine paints fewer. */
+  lines = 900
   shake = 0
   hurt = 0
   flat = 0
@@ -88,6 +42,7 @@ export class Stage {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
+    this.renderer.info.autoReset = false
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.NoToneMapping
@@ -107,34 +62,21 @@ export class Stage {
     this.ground.receiveShadow = true
     this.ground.frustumCulled = false
     this.scene.add(this.ground)
-    this.post = new THREE.ShaderMaterial({
-      vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
-      fragmentShader: POST, depthTest: false, depthWrite: false,
-      uniforms: {
-        tColor: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uFar: { value: FAR - 1 }, uNight: { value: 0 },
-        uHurt: { value: 0 }, uTime: { value: 0 }, uFlat: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uEye: { value: new THREE.Vector2(0.5, 0.5) },
-      },
-    })
-    const tri = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.post)
-    tri.frustumCulled = false
-    this.postScene.add(tri)
     this.resize()
   }
 
   resize(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 3), W = Math.max(1, innerWidth * dpr), H = Math.max(1, innerHeight * dpr)
     const aspect = W / H, high = Math.max(VIEW.height, VIEW.minWidth / aspect)
-    // Taller screens see more ground, so they get more lines; a pixel is always a whole number of screen pixels.
-    const k = Math.max(1, Math.round(H / (this.lines * high / VIEW.height)))
-    this.w = Math.ceil(W / k)
-    this.h = Math.ceil(H / k)
+    // Taller screens see more ground, so they get more rows. Never more than the screen has.
+    const k = Math.min(1, this.lines * high / VIEW.height / H)
+    this.w = Math.round(W * k)
+    this.h = Math.round(H * k)
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(this.w, this.h, false)
-    this.canvas.style.width = `${this.w * k / dpr}px`
-    this.canvas.style.height = `${this.h * k / dpr}px`
-    this.target?.dispose()
-    this.target = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, stencilBuffer: true })
-    this.target.depthTexture = new THREE.DepthTexture(this.w, this.h, THREE.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, THREE.DepthStencilFormat)
+    this.canvas.style.width = `${innerWidth}px`
+    this.canvas.style.height = `${innerHeight}px`
+    this.painter.resize(this.w, this.h, this.h * VIEW.height / high / 860)
     this.texel = high / this.h
     Object.assign(this.camera, { top: high / 2, bottom: -high / 2, left: -high * aspect / 2, right: high * aspect / 2 })
     this.camera.updateProjectionMatrix()
@@ -152,9 +94,10 @@ export class Stage {
   }
 
   private light(t: number): void {
+    const S = SKIES[artNow()]
     let i = 0
-    while (i < SKIES.length - 2 && t > SKIES[i + 1]!.at) i++
-    const a = SKIES[i]!, b = SKIES[i + 1]!, k = ease((t - a.at) / (b.at - a.at)), moon = i === 2 ? k : i > 2 ? 1 : 0
+    while (i < S.length - 2 && t > S[i + 1]!.at) i++
+    const a = S[i]!, b = S[i + 1]!, k = ease((t - a.at) / (b.at - a.at)), moon = i === 2 ? k : i > 2 ? 1 : 0
     this.sun.color.lerpColors(a.sun, b.sun, k)
     // Between sunset and moonrise the light dips almost to nothing, and that hides the shadows changing sides.
     const dip = i === 2 ? Math.abs(1 - 2 * k) : 1
@@ -169,7 +112,8 @@ export class Stage {
     this.hemi.groundColor.lerpColors(a.land, b.land, k)
     this.hemi.intensity = lerp(a.fill, b.fill, k)
     this.night = ease((t - 52) / 32)
-    ;(this.post.uniforms['uTint']!.value as THREE.Color).lerpColors(a.tint, b.tint, k)
+    ART.uNight.value = this.night
+    ;(this.painter.u['uTint']!.value as THREE.Color).lerpColors(a.tint, b.tint, k)
   }
 
   private world(): void {
@@ -203,17 +147,16 @@ export class Stage {
     this.camera.up.set(0, 1, 0)
     this.camera.lookAt(at)
     this.ground.position.set(Math.round(this.eye.x), 0, Math.round(this.eye.z))
-    this.renderer.setRenderTarget(this.target)
+    this.renderer.info.reset()
+    this.renderer.setRenderTarget(this.painter.scenery)
+    this.renderer.setClearColor(0x000000, 0)
     this.renderer.render(this.scene, this.camera)
-    this.renderer.setRenderTarget(null)
-    const q = this.post.uniforms
-    q['tColor']!.value = this.target.texture
-    q['tDepth']!.value = this.target.depthTexture
-    ;(q['uPx']!.value as THREE.Vector2).set(1 / this.w, 1 / this.h)
-    q['uNight']!.value = this.night
+    const q = this.painter.u
+    // Where the ground sits under the glass: paper, leaf and brush marks travel with it.
+    ;(q['uPan']!.value as THREE.Vector2).set(Math.round((u + su) / this.texel), Math.round((v + sv) / this.texel))
     q['uHurt']!.value = this.hurt
     q['uTime']!.value = now
     q['uFlat']!.value = this.flat
-    this.renderer.render(this.postScene, this.postCam)
+    this.painter.paintOver(this.renderer)
   }
 }

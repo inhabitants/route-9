@@ -4,8 +4,11 @@ import '@fontsource/barlow-condensed/latin-700.css'
 import '@fontsource/barlow-condensed/latin-800.css'
 import './style.css'
 import * as THREE from 'three'
+import { ARTS, artNow, setArt, type Art } from './art'
 import * as board from './board'
 import { Body } from './bodies'
+import { Cards } from './cards'
+import { CAST } from './cast'
 import { Fx } from './fx'
 import { skinMaterial } from './geo'
 import { Hands } from './input'
@@ -15,10 +18,10 @@ import { Sound } from './sound'
 import { Stage } from './stage'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const NAME: Record<Cls, string> = { pistol: 'Pistol', shotgun: 'Shotgun', smg: 'SMG', rifle: 'Rifle', medic: 'Medic' }
 const COUNT = ['Nobody', 'You', 'Two', 'Three', 'Four', 'All five']
 const STEP = 1 / 60
 
+setArt((new URLSearchParams(location.search).get('art') ?? 'oil') as Art)
 if (new URLSearchParams(location.search).has('board')) board.showBoard($('board'))
 else play()
 
@@ -63,6 +66,7 @@ function play(): void {
     stage.eye.set(sim.leader.x, 0.9, sim.leader.z)
     $('intro').hidden = !asDemo
     $('end').hidden = true
+    cards.hide()
     $('hud').hidden = asDemo
     $('note').className = ''
     campMark.hidden = true
@@ -76,8 +80,22 @@ function play(): void {
     sound.wake()
     if (demo || (endAt && clock - endAt > 1.3)) start(false)
   })
-  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle() })
+  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle(); if (e.code === 'KeyP') setArt(ARTS[(ARTS.indexOf(artNow()) + 1) % ARTS.length]!) })
   addEventListener('resize', () => stage.resize())
+
+  // ---------- three cards ----------
+  let padHeld = true
+  const cards = new Cards($('cards'), stage.renderer, i => {
+    const p = sim.pick(i)
+    if (p) note(p.name, 1.2)
+  })
+  function choosing(): void {
+    cards.step()
+    // On a gamepad: a push sideways moves the mark, the main button takes it.
+    const push = hands.pad && Math.abs(hands.x) > 0.5
+    if ((push || hands.button) && !padHeld) { if (hands.button) cards.take(cards.choice); else cards.mark(cards.choice + Math.sign(hands.x)) }
+    padHeld = push || hands.button
+  }
 
   // ---------- words ----------
   let noteT = 0
@@ -88,16 +106,25 @@ function play(): void {
     n.className = bad ? 'on bad' : 'on'
     noteT = t
   }
+  /** Someone talking: who in small, what they say in big. */
+  function say(who: string, text: string, t = 2, bad = false): void {
+    note(text, t, bad)
+    if (demo) return
+    const s = document.createElement('small')
+    s.textContent = who
+    $('note').prepend(s)
+  }
   const once = (key: string, text: string, t = 2.2) => { if (!told.has(key)) { told.add(key); note(text, t) } }
 
   const squad = $('squad')
-  const slot = Array.from({ length: RULES.teamMax }, () => { const d = document.createElement('div'); d.innerHTML = '<span></span><i></i><i></i><i></i>'; squad.append(d); return d })
+  const slot = Array.from({ length: RULES.teamMax }, () => { const d = document.createElement('div'); d.innerHTML = '<span></span>' + '<i></i>'.repeat(5); squad.append(d); return d })
   function slots(): void {
     slot.forEach((d, i) => {
       const p = sim.team[i]
-      d.className = p ? `slot${i ? '' : ' lead'}${p.safe > 0.85 && p.hp < RULES.hp ? ' hit' : ''}` : 'slot none'
-      d.querySelector('span')!.textContent = p ? NAME[p.cls] : '\u00a0'
-      d.querySelectorAll('i').forEach((q, h) => { q.className = p && h < p.hp ? '' : 'off' })
+      d.style.setProperty('--n', `${sim.life}`)
+      d.className = p ? `slot${i ? '' : ' lead'}${p.safe > 0.85 && p.hp < sim.life ? ' hit' : ''}` : 'slot none'
+      d.querySelector('span')!.textContent = p ? CAST[p.cls].name : '\u00a0'
+      d.querySelectorAll('i').forEach((q, h) => { q.className = p && h < p.hp ? '' : 'off'; q.hidden = h >= sim.life })
     })
   }
 
@@ -173,13 +200,18 @@ function play(): void {
         fx.stain(e.x, e.z, 0.9)
         slow = Math.max(slow, e.leader ? 0.9 : 0.35)
         if (!quiet) sound.down(!e.left)
-        if (e.left) note(e.alone ? 'Too late for that one' : e.leader ? 'You are down. Someone else leads' : 'One of yours is down', 1.8, true)
+        if (e.left) {
+          const who = CAST[klass.get(e.id) ?? 'pistol'].name, now = CAST[sim.leader.cls]
+          if (e.alone) note(`Too late for ${who}`, 1.8, true)
+          else say(`${who} is down`, e.leader ? `You are ${now.name} now` : now.loses[0]!, 2.2, true)
+        }
         break
       case 'turn': { const b = people.get(e.person); if (b) { b.dispose(); people.delete(e.person) } once('turn', 'The bitten get back up', 2); break }
       case 'lost': once('lost', 'Blue smoke: someone is alive', 2.4); break
-      case 'rescue': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0x4fb2ff, 2.2); fx.spark(p.x, 1, p.z, 0x8fd0ff, 14) } note(`${NAME[e.cls]} joins you`, 1.4); if (!quiet) sound.rescue(e.n); break }
+      case 'rescue': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0x4fb2ff, 2.2); fx.spark(p.x, 1, p.z, 0x8fd0ff, 14) } say(`${CAST[e.cls].name}, ${CAST[e.cls].gun.toLowerCase()}`, CAST[e.cls].joins[e.id % CAST[e.cls].joins.length]!, 2.4); if (!quiet) sound.rescue(e.n); break }
       case 'item': { const L = sim.leader; fx.spark(L.x, 0.8, L.z, e.kind === 'med' ? 0xffffff : 0x4fc3ff, e.kind === 'med' ? 12 : 3); if (!quiet) { if (e.kind === 'med') sound.heal(); else sound.item() } if (e.kind === 'med') note('Everyone patched up', 1.2); break }
-      case 'level': { const L = sim.leader; fx.ring(L.x, L.z, 0x9fdcff, 3.2); note('Your squad hits harder', 1.4); if (!quiet) sound.level(); break }
+      case 'level': { const L = sim.leader; fx.ring(L.x, L.z, 0x9fdcff, 3.2); if (quiet) sim.pick(e.level % 3); else { sound.level(); hands.drop(); padHeld = true; cards.show(sim.offer!, sim.taken) } break }
+      case 'perk': for (const p of sim.team) { fx.ring(p.x, p.z, 0x9fdcff, 1.6); fx.spark(p.x, 1, p.z, 0x9fdcff, 6) } if (!quiet) sound.heal(); break
       case 'heal': { const p = sim.team.find(q => q.id === e.id); if (p) fx.spark(p.x, 1.4, p.z, 0xffffff, 6); if (!quiet) sound.heal(); break }
       case 'bus': if (!quiet) sound.horn(); note(e.state === 'coming' ? 'The bus is coming' : e.state === 'waiting' ? 'Get to the bus' : 'The bus is gone', 2.4, e.state === 'leaving'); break
       case 'end': finish(e.out); break
@@ -202,7 +234,7 @@ function play(): void {
 
   // ---------- one frame ----------
   function place(dt: number): void {
-    const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
+    const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), big = new THREE.Vector3(1.5, 1.5, 1.5), one = new THREE.Vector3(1.1, 1.1, 1.1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
     for (const p of [...sim.team, ...sim.lost, ...sim.fallen]) {
       let b = people.get(p.id)
       if (!b) { b = new Body('person', p.cls, 0); people.set(p.id, b); klass.set(p.id, p.cls); stage.scene.add(b.root); b.root.rotation.y = p.face }
@@ -241,7 +273,7 @@ function play(): void {
     let nc = 0, nm = 0
     for (const it of sim.items) {
       const t = clock * 2.4 + it.id
-      M4.compose(v.set(it.x, 0.34 + Math.sin(t) * 0.07, it.z), q.setFromAxisAngle(up, t), one)
+      M4.compose(v.set(it.x, 0.42 + Math.sin(t) * 0.08, it.z), q.setFromAxisAngle(up, t), it.kind === 'cell' ? big : one)
       if (it.kind === 'cell') { if (nc < 160) cells.setMatrixAt(nc++, M4) } else if (nm < 16) meds.setMatrixAt(nm++, M4)
     }
     cells.count = nc; meds.count = nm
@@ -309,7 +341,8 @@ function play(): void {
     const speed = stop > 0 ? 0.04 : slow > 0 ? 0.35 : 1
     acc += Math.min(dt, 0.1) * speed
     hands.read()
-    while (acc >= STEP) {
+    if (sim.offer) { acc = 0; choosing(); return }
+    while (acc >= STEP && !sim.offer) {
       acc -= STEP
       const g = stage.toGround(hands.x, hands.y)
       const input: Input = demo ? pilot(sim, 0.75, clock) : g
@@ -335,6 +368,7 @@ function play(): void {
       if (clock > liveAt && !endAt) { liveAt = clock + 0.5; board.live(sim.score, sim.team.length, plate) }
     }
     hud(dt)
+    document.body.className = `${artNow()}${stage.night > 0.45 ? ' night' : ''}`
   }
 
   // ---------- keep it smooth on a weak machine ----------
@@ -345,7 +379,7 @@ function play(): void {
     if (n < 90) return
     const avg = sum / n
     sum = n = 0
-    if (avg > 24 && stage.lines > 300) { stage.lines -= 65; stage.resize(); if (stage.lines < 360) stage.torch.castShadow = false }
+    if (avg > 24 && stage.lines > 420) { stage.lines -= 120; stage.resize(); if (stage.lines < 600) stage.torch.castShadow = false }
   }
   function frame(now: number): void {
     requestAnimationFrame(frame)
@@ -362,11 +396,13 @@ function play(): void {
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.
   Object.assign(window, { r9: {
-    stage, fx, sound, get sim() { return sim }, start,
+    stage, fx, sound, setArt, get sim() { return sim }, start,
+    cards,
     skip(seconds: number, drive = true) {
       const was = demo
       for (let i = 0; i < seconds * 60 && sim.over === 'no'; i++) {
         clock += STEP
+        if (sim.offer) { sim.pick(i % 3); cards.hide() }
         sim.step(STEP, drive ? pilot(sim, 0.75, clock) : { x: 0, z: 0 })
         for (const e of sim.events) react(e)
         sim.events.length = 0

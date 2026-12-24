@@ -11,7 +11,9 @@ export class Hands {
   private oy = 0
   private dx = 0
   private dy = 0
-  private pad = false
+  /** Gamepad: is the stick away from its rest, and is the main button down. */
+  pad = false
+  button = false
   /** `press` runs once for each fresh gesture: a new key, a new drag, the stick leaving its rest. */
   constructor(surface: HTMLElement, private stick: HTMLElement, private press: () => void) {
     addEventListener('keydown', e => {
@@ -43,14 +45,16 @@ export class Hands {
     addEventListener('contextmenu', e => e.preventDefault())
   }
   private knob(): void { (this.stick.firstElementChild as HTMLElement).style.transform = `translate(${this.dx * 44}px,${-this.dy * 44}px)` }
-  private drop(): void { this.id = -1; this.dx = this.dy = 0; this.stick.hidden = true }
+  drop(): void { this.id = -1; this.dx = this.dy = 0; this.stick.hidden = true }
   read(): void {
     let x = this.dx, y = this.dy
     if (Math.hypot(x, y) < 0.16) x = y = 0
     for (const k of this.held) { x += KEYS[k]![0]; y += KEYS[k]![1] }
     let live = false
+    this.button = false
     for (const g of navigator.getGamepads?.() ?? []) if (g) {
       const a = g.axes[0] ?? 0, b = g.axes[1] ?? 0
+      if (g.buttons[0]?.pressed) this.button = true
       if (Math.hypot(a, b) > 0.28) { x += a; y -= b; live = true }
     }
     if (live && !this.pad) this.press()

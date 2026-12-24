@@ -1,5 +1,6 @@
 // Blood, brass, smoke, tracers, and the stains that stay for the rest of the run.
 import * as THREE from 'three'
+import { ART } from './art'
 import { rng } from './map'
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color()
@@ -7,13 +8,13 @@ const HIDE = new THREE.Matrix4().makeScale(0, 0, 0)
 
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; life: number; max: number; g: number; spin: number; grow: number }
 
-/** One pool of small boxes. `lit` ones take the light of the scene, the others burn on their own. */
+/** One pool of small drops. `lit` ones take the light of the scene, the others burn on their own. */
 class Bits {
   mesh: THREE.InstancedMesh
   private list: (Bit | null)[]
   private at = 0
   constructor(scene: THREE.Scene, private n: number, lit: boolean) {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), lit ? new THREE.MeshLambertMaterial() : new THREE.MeshBasicMaterial(), n)
+    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, 1), lit ? new THREE.MeshLambertMaterial() : new THREE.MeshBasicMaterial(), n)
     this.mesh.frustumCulled = false
     this.mesh.castShadow = false
     this.list = Array<Bit | null>(n).fill(null)
@@ -47,12 +48,16 @@ class Bits {
   clear(): void { this.list.fill(null); for (let i = 0; i < this.n; i++) this.mesh.setMatrixAt(i, HIDE); this.mesh.instanceMatrix.needsUpdate = true }
 }
 
+/** A splash: one round pool with arms thrown out of it. */
 function splat(seed: number): THREE.BufferGeometry {
-  const r = rng(seed), s = new THREE.Shape(), n = 13
-  for (let i = 0; i <= n; i++) { const a = (i % n) / n * 6.283, d = 0.55 + rng(seed * 31 + (i % n))() * 0.6; const x = Math.cos(a) * d, y = Math.sin(a) * d; if (i) s.lineTo(x, y); else s.moveTo(x, y) }
-  const g = new THREE.ShapeGeometry(s)
-  void r
-  return g.rotateX(-Math.PI / 2)
+  const r = rng(seed), s = new THREE.Shape(), n = 72, arms = Array.from({ length: 7 }, () => [r() * 6.283, 0.25 + r() * 0.75, 5 + r() * 9] as const)
+  for (let i = 0; i <= n; i++) {
+    const a = i / n * 6.283
+    let d = 0.52 + Math.sin(a * 3 + 1) * 0.06 + Math.sin(a * 5) * 0.05
+    for (const [at, len, thin] of arms) d += len * 0.55 * Math.exp(-((Math.atan2(Math.sin(a - at), Math.cos(a - at)) * thin) ** 2) * 0.5)
+    if (i) s.lineTo(Math.cos(a) * d, Math.sin(a) * d); else s.moveTo(Math.cos(a) * d, Math.sin(a) * d)
+  }
+  return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2)
 }
 
 export class Fx {
@@ -70,7 +75,9 @@ export class Fx {
   constructor(private scene: THREE.Scene, private lights: THREE.PointLight[]) {
     this.hard = new Bits(scene, 420, true)
     this.hot = new Bits(scene, 260, false)
-    const m = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false, transparent: true, opacity: 0.86 })
+    const m = new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false, transparent: true, opacity: 0.86,
+      // Colour blends in, but the ground underneath still counts as ground.
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor })
     this.stains = new THREE.InstancedMesh(splat(7), m, 420)
     this.stains.frustumCulled = false
     this.stains.receiveShadow = true
@@ -102,8 +109,8 @@ export class Fx {
   light(x: number, y: number, z: number, color: number, power: number, t: number): void {
     const i = this.flashAt
     this.flashAt = (i + 1) % 3
-    this.flash[i] = { t, max: t, power }
-    this.lights[i]!.position.set(x, y, z)
+    this.flash[i] = { t, max: t, power: power * [0.34, 0.5, 0.45][ART.uStyle.value]! }
+    this.lights[i]!.position.set(x, y + 0.7, z)
     this.lights[i]!.color.set(color)
   }
 
