@@ -89,13 +89,13 @@ export class Fx {
   }
 
   clear(): void {
-    for (let i = 0; i < 420; i++) { this.stains.setMatrixAt(i, HIDE); this.stains.setColorAt(i, C.set(0x2a0504)) }
+    for (let i = 0; i < 420; i++) { this.stains.setMatrixAt(i, HIDE); this.stains.setColorAt(i, C.set(0x9a2f45)) }
     this.stains.instanceMatrix.needsUpdate = true
     this.hard.clear()
     this.hot.clear()
   }
 
-  stain(x: number, z: number, s: number, color = 0x2c0505): void {
+  stain(x: number, z: number, s: number, color = 0x9a2f45): void {
     const i = this.stainAt
     this.stainAt = (i + 1) % 420
     M.compose(P.set(x, 0.012 + (i % 40) * 0.0004, z), Q.setFromEuler(E.set(0, Math.random() * 6.28, 0)), S.set(s * (0.7 + Math.random() * 0.6), 1, s))
@@ -123,18 +123,18 @@ export class Fx {
     for (let k = 0; k < 3; k++) this.hot.add(0xffc25a, { x: mx, y, z: mz, vx: ux * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, vy: (Math.random() - 0.3) * 2, vz: uz * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, s: 0.13 * big, life: 0.07, g: 0 }, 2.6)
     this.hot.add(0xffe2a0, { x: mx, y, z: mz, s: 0.3 * big, life: 0.05, g: 0 }, 3)
     this.hard.add(0xb98a3a, { x: x + ux * 0.4, y: 1.25, z: z + uz * 0.4, vx: -uz * 1.8 + (Math.random() - 0.5), vy: 2.4 + Math.random(), vz: ux * 1.8 + (Math.random() - 0.5), s: 0.055, life: 1.6 })
-    this.light(mx, 1.5, mz, 0xfff4e8, 8 * big, 0.07) // near white: a warm one would stain the paper red
+    this.light(mx, 1.5, mz, 0xffd9a0, 7 * big, 0.07)
   }
 
   blood(x: number, z: number, dx: number, dz: number, n: number, y = 1.1): void {
-    for (let i = 0; i < n; i++) this.hard.add(i % 4 ? 0x5a0d08 : 0x8a1a10, { x, y: y + Math.random() * 0.4, z, vx: dx * (1.5 + Math.random() * 4) + (Math.random() - 0.5) * 2.4, vy: 1 + Math.random() * 2.6, vz: dz * (1.5 + Math.random() * 4) + (Math.random() - 0.5) * 2.4, s: 0.05 + Math.random() * 0.08, life: 0.7 + Math.random() * 0.5 })
+    for (let i = 0; i < n; i++) this.hard.add(i % 4 ? 0xa8283a : 0xd8474a, { x, y: y + Math.random() * 0.4, z, vx: dx * (1.5 + Math.random() * 4) + (Math.random() - 0.5) * 2.4, vy: 1 + Math.random() * 2.6, vz: dz * (1.5 + Math.random() * 4) + (Math.random() - 0.5) * 2.4, s: 0.05 + Math.random() * 0.08, life: 0.7 + Math.random() * 0.5 })
     this.stain(x + dx * (0.5 + Math.random()), z + dz * (0.5 + Math.random()), 0.14 + Math.random() * 0.2)
   }
 
   boom(x: number, z: number): void {
     for (let i = 0; i < 46; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 7; this.hard.add(i % 3 ? 0x6b2a12 : 0x9a7a3a, { x, y: 0.8, z, vx: Math.sin(a) * v, vy: 2 + Math.random() * 6, vz: Math.cos(a) * v, s: 0.08 + Math.random() * 0.2, life: 1 + Math.random() }) }
     for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * 5; this.hot.add(i % 2 ? 0xff8a2a : 0xffc860, { x, y: 0.7, z, vx: Math.sin(a) * v, vy: 1 + Math.random() * 3, vz: Math.cos(a) * v, s: 0.16 + Math.random() * 0.24, life: 0.25 + Math.random() * 0.3, g: 1 }, 2) }
-    for (let i = 0; i < 6; i++) this.stain(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 0.6 + Math.random() * 0.9, i % 2 ? 0x4a2a08 : 0x2c0505)
+    for (let i = 0; i < 6; i++) this.stain(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 0.6 + Math.random() * 0.9, i % 2 ? 0xc77a2a : 0x9a2f45)
     this.light(x, 1.6, z, 0xff8a3a, 45, 0.35)
     this.ring(x, z, 0xffa040, 3)
   }
@@ -147,8 +147,8 @@ export class Fx {
     this.rings.push({ mesh, t: 0 })
   }
 
-  dust(x: number, z: number, night: number): void {
-    this.hard.add(night > 0.5 ? 0x6b6a72 : 0xa8835c, { x, y: 0.08, z, vx: (Math.random() - 0.5) * 0.7 + 0.5, vy: 0.5, vz: (Math.random() - 0.5) * 0.7, s: 0.07, grow: 0.12, life: 0.5, g: 0.3 })
+  dust(x: number, z: number): void {
+    this.hard.add(0xf3dcb8, { x, y: 0.08, z, vx: (Math.random() - 0.5) * 0.7 + 0.5, vy: 0.5, vz: (Math.random() - 0.5) * 0.7, s: 0.07, grow: 0.12, life: 0.5, g: 0.3 })
   }
 
   /** Blue smoke over someone waiting to be found; a wink of light when a bar of power is picked up. */

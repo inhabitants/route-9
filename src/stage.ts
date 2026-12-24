@@ -1,10 +1,10 @@
-// Camera, light and ground. How the picture gets painted lives in post.ts, the light in dusk.ts.
+// Camera, light and ground. How the picture gets painted lives in post.ts, the light in tones.ts.
 import * as THREE from 'three'
-import { NIGHT, SKY } from './dusk'
 import { groundMaterial, skinMaterial } from './geo'
 import { chunkAt, chunkOf } from './map'
 import { Painter } from './post'
 import { chunkGeometry } from './props'
+import { SKIES, TONE, toneNow } from './tones'
 
 const AZ = 0.52, EL = 0.66 // an uneven, three-quarter view: 30 degrees one way, 60 the other
 const FAR = 150, DIST = 70
@@ -24,7 +24,6 @@ export class Stage {
   private back = new THREE.Vector3(Math.sin(AZ) * Math.cos(EL), Math.sin(EL), Math.cos(AZ) * Math.cos(EL))
   private sun = new THREE.DirectionalLight(0xffffff, 3)
   private hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1)
-  readonly torch = new THREE.SpotLight(0xffe2b0, 0, 17, 0.52, 0.55, 1.1)
   readonly flashes: THREE.PointLight[] = []
   private ground: THREE.Mesh
   private chunks = new Map<string, THREE.Mesh | null>()
@@ -35,7 +34,6 @@ export class Stage {
   shake = 0
   hurt = 0
   flat = 0
-  night = 0
   w = 1
   h = 1
   private texel = 0.03
@@ -52,11 +50,7 @@ export class Stage {
     Object.assign(s.shadow.camera, { left: -19, right: 19, top: 19, bottom: -19, near: 1, far: 110 })
     s.shadow.bias = -0.0006
     s.shadow.normalBias = 0.03
-    this.torch.castShadow = true
-    this.torch.shadow.mapSize.set(512, 512)
-    this.torch.shadow.camera.near = 0.4
-    this.torch.shadow.bias = -0.002
-    this.scene.add(s, s.target, this.hemi, this.torch, this.torch.target)
+    this.scene.add(s, s.target, this.hemi)
     for (let i = 0; i < 3; i++) { const p = new THREE.PointLight(0xffffff, 0, 9, 1.4); this.flashes.push(p); this.scene.add(p) }
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), groundMaterial())
     this.ground.receiveShadow = true
@@ -94,23 +88,22 @@ export class Stage {
   }
 
   private light(t: number): void {
-    const S = SKY
+    const S = SKIES[toneNow()]
     let i = 0
     while (i < S.length - 2 && t > S[i + 1]!.at) i++
-    const a = S[i]!, b = S[i + 1]!, k = ease((t - a.at) / (b.at - a.at)), moon = i === 2 ? k : i > 2 ? 1 : 0
-    // Between sunset and moonrise the light dips almost to nothing, and that hides the shadows changing sides.
-    const dip = i === 2 ? Math.abs(1 - 2 * k) : 1
-    this.sun.intensity = lerp(a.sun, b.sun, k) * dip
-    const az = AZ + (moon > 0.5 ? -0.9 : 1.95), el = moon > 0.5 ? 0.62 : lerp(a.high, Math.min(b.high, a.high), k)
+    const a = S[i]!, b = S[i + 1]!, k = ease((t - a.at) / (b.at - a.at))
+    this.sun.color.lerpColors(a.sun, b.sun, k)
+    this.sun.intensity = lerp(a.power, b.power, k)
+    const az = AZ + 1.95, el = lerp(a.high, b.high, k)
     const dx = Math.sin(az) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(az) * Math.cos(el)
     // Steps of whole shadow texels, or the shadows would crawl as the camera moves.
     const q = 38 / 2048, cx = Math.round(this.eye.x / q) * q, cz = Math.round(this.eye.z / q) * q
     this.sun.target.position.set(cx, 0, cz)
     this.sun.position.set(cx + dx * 50, dy * 50, cz + dz * 50)
+    this.hemi.color.lerpColors(a.sky, b.sky, k)
     this.hemi.groundColor.lerpColors(a.land, b.land, k)
-    this.hemi.intensity = lerp(a.fill, b.fill, k) + (1 - dip) * 0.85 // the sky keeps the page readable while there is neither sun nor moon
-    this.night = ease((t - 52) / 32)
-    NIGHT.value = this.night
+    this.hemi.intensity = lerp(a.fill, b.fill, k)
+    TONE.uLate.value = ease((t - 40) / 60)
   }
 
   private world(): void {

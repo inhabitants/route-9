@@ -1,6 +1,6 @@
-// The hand that paints. The scene comes in as light; it leaves as ink on cotton paper.
+// The hand that paints. The scene comes in as light; it leaves as oil paint.
 import * as THREE from 'three'
-import { NIGHT } from './dusk'
+import { TONE } from './tones'
 import { rng } from './map'
 
 const VERT = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }'
@@ -8,11 +8,24 @@ const HEAD = /* glsl */`
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tScene, tSoft, tPaint, tFlow, tNoise;
-uniform vec2 uPx, uPan; uniform float uK, uNight, uHurt, uFlat;
+uniform vec2 uPx, uPan; uniform float uK, uTone, uLate, uHurt, uFlat;
 float ns(vec2 p){ return texture2D(tNoise,p/256.).r; }
-float fb(vec2 p){ return ns(p)*.5+ns(p*2.03+17.)*.27+ns(p*4.1+31.)*.15+ns(p*8.3+5.)*.08; }
 float lum(vec3 c){ return dot(c,vec3(.3,.59,.11)); }
 `
+
+/** Light to paint. Nothing on the canvas goes below a deep colour, and nothing burns to white. */
+const DEVELOP = HEAD + /* glsl */`
+void main(){
+  vec4 s=texture2D(tScene,vUv); vec3 c=s.rgb+max(texture2D(tSoft,vUv).rgb-.95,0.)*.35;
+  c=1.-exp(-c*1.18); c=pow(max(c,0.),vec3(1./2.2));
+  float L=lum(c); c=mix(vec3(L),c,1.28);
+  vec3 deep=uTone<.5?vec3(.36,.30,.66):uTone<1.5?vec3(.56,.27,.62):vec3(.12,.32,.44); // what shadows are made of
+  float k=1.-smoothstep(uTone<1.5?.22:.0,uTone<1.5?.66:.52,L); c=mix(c,deep*(.55+L*1.25),k*mix(.6,.35,smoothstep(.6,.9,s.a)));
+  vec2 q=(vUv-.5)*vec2(uPx.y/uPx.x,1.);
+  c*=mix(vec3(1.),mix(vec3(1.05,1.02,.95),vec3(1.10,.98,.88),uLate),smoothstep(-.4,.7,dot(q,vec2(-.6,.8)))); // the sun is up there
+  c=mix(c,vec3(.93,.25,.20),uHurt*smoothstep(.28,.85,length(q))*.6);
+  gl_FragColor=vec4(clamp(c,0.,1.),s.a);
+}`
 
 const BLUR = HEAD + /* glsl */`
 uniform vec2 uDir;
@@ -38,7 +51,7 @@ void main(){
   vec4 t=texture2D(tFlow,vUv); float E=t.x,F=t.y,G=t.z, Q=sqrt(max((E-G)*(E-G)+4.*F*F,0.));
   vec2 v=vec2(F,.5*(G-E+Q)); v=length(v)>1e-7?normalize(v):vec2(1.,0.); vec2 dir=vec2(-v.y,v.x);
   float A=Q/(E+G+1e-6), a=uR*clamp(1.+A,.1,2.), b=uR*clamp(1./(1.+A),.1,2.);
-  float kind=texture2D(tScene,vUv).a, fine=mix(1.,.6,smoothstep(.55,.95,kind)); // a smaller brush for people
+  float kind=texture2D(tScene,vUv).a, fine=mix(1.,.45,smoothstep(.55,.95,kind)); // a smaller brush for people
   a*=fine; b*=fine;
   mat2 SR=mat2(.5/a,0.,0.,.5/b)*mat2(dir.x,-dir.y,dir.y,dir.x);
   vec4 m[8]; vec3 s[8]; for(int i=0;i<8;i++){ m[i]=vec4(0.); s[i]=vec3(0.); }
@@ -61,53 +74,28 @@ void main(){
   gl_FragColor=vec4(o.rgb/max(o.w,1e-24),h); // the weights get tiny where everything around is busy
 }`
 
-/** Last touch: the brush leaves a faint grain, and the wash settles in the pits of the paper. */
+/** Last touch: how thick the paint sits, and the light of the room on it. */
 const FINISH = HEAD + /* glsl */`
 void main(){
-  vec4 c=texture2D(tPaint,vUv); vec2 e=uPx*uK; float L=lum(c.rgb);
-  float lit=(texture2D(tPaint,vUv-vec2(e.x,0.)).a-texture2D(tPaint,vUv+vec2(e.x,0.)).a)*.5+(texture2D(tPaint,vUv+vec2(0.,e.y)).a-texture2D(tPaint,vUv-vec2(0.,e.y)).a)*-.6;
-  vec3 o=c.rgb*(1.+lit*.28+(c.a-.5)*.05);
-  vec2 P=vUv/uPx+uPan; float rag=ns(P*.55/uK)*.55+ns(P*1.7/uK+33.)*.45;
-  o*=1.-(rag-.42)*.22*(1.2-L*.6);
-  o=mix(o,vec3(lum(o))*vec3(.95,.82,.72)*.7,uFlat);
+  vec4 c=texture2D(tPaint,vUv);
+  vec2 e=uPx*uK; vec4 l=texture2D(tPaint,vUv-vec2(e.x,0.)), r=texture2D(tPaint,vUv+vec2(e.x,0.)), d=texture2D(tPaint,vUv-vec2(0.,e.y)), u=texture2D(tPaint,vUv+vec2(0.,e.y));
+  float L=lum(c.rgb); vec2 g=vec2(r.a-l.a,u.a-d.a)*.8+vec2(lum(r.rgb)-lum(l.rgb),lum(u.rgb)-lum(d.rgb))*.4; vec3 n=normalize(vec3(-g,1.));
+  float lit=clamp(dot(n,normalize(vec3(-.5,.62,.75)))-.685,-.22,.3);
+  vec3 o=c.rgb*(1.+lit*(.5+.4*L)); o+=pow(max(dot(n,normalize(vec3(-.32,.4,1.))),0.),42.)*.045*(.35+L)*vec3(1.,.96,.88);
+  o*=1.+(c.a-.5)*.12;
+  o=mix(o,mix(vec3(lum(o)),o,.35)*vec3(1.02,.94,.92),uFlat);
   gl_FragColor=vec4(o,1.);
 }`
 
-/** Ink the boneless way: no contour at all, only how much water and how much soot was in the brush. */
-const INK = HEAD + /* glsl */`
-float tone(vec3 c){ return 1.-clamp(pow(max(lum(c),0.),.55),0.,1.); }
-void main(){
-  vec2 P=vUv/uPx+uPan; vec2 w=vec2(fb(P*.011/uK),fb(P*.011/uK+71.))-.5;
-  vec4 s=texture2D(tScene,vUv+w*8.*uK*uPx); vec3 soft=texture2D(tSoft,vUv+w*24.*uK*uPx).rgb; float fig=smoothstep(.6,.9,s.a), thing=smoothstep(.2,.45,s.a);
-  float pool=fb(P*.022/uK+5.), grain=fb(P*.10/uK);
-  vec3 paper=mix(vec3(.965,.94,.885),vec3(.93,.90,.84),pool);
-  float d=tone(s.rgb), ds=tone(soft), wet=mix(mix(ds,d,.6),d,thing);
-  // Three loads of the brush, each with its own edge.
-  float a=smoothstep(.12,.26,wet)*mix(.20,.34,pool)+smoothstep(.36,.54,wet+(pool-.5)*.16)*.62+smoothstep(.56,.74,wet)*1.25*mix(.55,1.,max(thing,fig));
-  a*=mix(1.,1.18,fig);
-  float dry=smoothstep(.03,.12,abs(d-ds))*smoothstep(.1,.3,d)*(1.-smoothstep(.5,.8,d))*.2*(1.-thing); // pigment gathers where a wash dries
-  float ink=mix(a+dry,min(a,.5+.5*d),fig*uNight*.85); // after dark, bodies are what the brush left pale
-  ink+=uNight*(1.-fig)*(.42+.16*pool)*smoothstep(.04,.3,d); // moonlight: one thin indigo wash over everything that is not alive or was
-  float r=length((vUv-.5)*vec2(uPx.y/uPx.x,1.)); ink+=smoothstep(.42,1.05,r+(grain-.5)*.3)*.8*uNight; // night is poured in from the edges
-  vec3 c=s.rgb; float mx=max(c.r,max(c.g,c.b));
-  float blue=smoothstep(.025,.14,c.b-max(c.r,c.g*.92)), red=smoothstep(.03,.14,c.r-max(c.g,c.b)*1.35), hot=smoothstep(1.,1.6,mx)*smoothstep(.93,.98,s.a)*(1.-uFlat);
-  vec3 o=paper*exp(-ink*mix(vec3(1.42,1.38,1.26),vec3(1.95,1.72,1.35),uNight));
-  vec3 az=paper*exp(-(.25+ink*.6)*mix(.45,1.,max(thing,fig))*vec3(3.4,1.2,.2)), ver=paper*exp(-(.5+ink*.5)*vec3(.16,2.4,3.));
-  o=mix(o,az,blue); o=mix(o,ver,red*.95);
-  o=mix(o,mix(vec3(.88,.2,.08),vec3(1.,.93,.78),smoothstep(1.9,2.8,mx)*uNight),hot*.92*(1.-blue));
-  o=mix(o,vec3(.72,.1,.06)*paper,uHurt*smoothstep(.3,.8,r+(grain-.5)*.35)*.85);
-  gl_FragColor=vec4(clamp(o,0.,1.),s.a);
-}`
-
 /** How wide the brush is, in pixels at the usual size. */
-const WIDE = 6.5
+const WIDE = 7
 
 export class Painter {
   private quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
   private scene = new THREE.Scene()
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   readonly u: Record<string, THREE.IUniform>
-  private mats: Record<'blur' | 'flow' | 'stroke' | 'finish' | 'ink', THREE.ShaderMaterial>
+  private mats: Record<'blur' | 'flow' | 'stroke' | 'finish' | 'develop', THREE.ShaderMaterial>
   scenery!: THREE.WebGLRenderTarget
   private ldr!: THREE.WebGLRenderTarget
   private paint!: THREE.WebGLRenderTarget
@@ -123,11 +111,11 @@ export class Painter {
     noise.generateMipmaps = true; noise.needsUpdate = true
     this.u = {
       tScene: { value: null }, tSoft: { value: null }, tPaint: { value: null }, tFlow: { value: null }, tNoise: { value: noise },
-      uPx: { value: new THREE.Vector2() }, uPan: { value: new THREE.Vector2() }, uK: { value: 1 }, uNight: NIGHT,
+      uPx: { value: new THREE.Vector2() }, uPan: { value: new THREE.Vector2() }, uK: { value: 1 }, ...TONE,
       uHurt: { value: 0 }, uFlat: { value: 0 }, uDir: { value: new THREE.Vector2() }, uR: { value: WIDE },
     }
     const m = (fragmentShader: string) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms: this.u, depthTest: false, depthWrite: false })
-    this.mats = { blur: m(BLUR), flow: m(FLOW), stroke: m(STROKE), finish: m(FINISH), ink: m(INK) }
+    this.mats = { blur: m(BLUR), flow: m(FLOW), stroke: m(STROKE), finish: m(FINISH), develop: m(DEVELOP) }
     this.quad.frustumCulled = false
     this.scene.add(this.quad)
   }
@@ -165,7 +153,7 @@ export class Painter {
     this.blur(r, this.small, s, 1)
     this.blur(r, this.small, this.small[0].texture, 1.6)
     u['tSoft']!.value = this.small[0].texture
-    this.pass(r, this.mats.ink, s, this.ldr)
+    this.pass(r, this.mats.develop, s, this.ldr)
     this.pass(r, this.mats.flow, this.ldr.texture, this.flow[0])
     this.blur(r, this.flow, this.flow[0].texture, 1.3)
     u['tFlow']!.value = this.flow[0].texture

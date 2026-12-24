@@ -50,3 +50,13 @@ Bots at the end of the day (24 runs each):
 - **Screens:** opening, cards and ending were still drawn for the old dark look. By day they are now ink on paper, by night paper on ink. Portraits on the cards use the same ink as the game.
 - **Rules:** untouched, so the bot table above still holds.
 - **Cost:** about 14 ms a frame at 1280x720 in a busy night scene, same machine.
+
+## 24 December 2026, night: out of the dark
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **What the person directing said after seeing ink in the game:** a mistake; the tone is ugly and far too dark. Try another.
+- **What changed:** ink is gone, and so are the night, the torch and every black on the palette. A run now goes from morning to sunset, and the shadows get longer and bluer instead of darker. The squad has its colours back.
+- **Three bright tones to choose from:** a flowering meadow that is taking the road back, a wheat field, and a pale shore. P switches between them while playing. The person picks one; the other two go.
+- **Screens:** panels, cards and ending are light too.
+- **Rules:** untouched.
+- **Cost:** about 13 ms a frame at 1280x720 in a busy scene, same machine.

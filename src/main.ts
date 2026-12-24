@@ -15,6 +15,7 @@ import { busGeometry, campGeometry, itemGeometry } from './props'
 import { angle, pilot, RULES, Sim, type Cls, type Ev, type Input, ZED, type Zed } from './sim'
 import { Sound } from './sound'
 import { Stage } from './stage'
+import { setTone, TONES, toneNow, type Tone } from './tones'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const COUNT = ['Nobody', 'You', 'Two', 'Three', 'Four', 'All five']
@@ -24,6 +25,7 @@ if (new URLSearchParams(location.search).has('board')) board.showBoard($('board'
 else play()
 
 function play(): void {
+  setTone((new URLSearchParams(location.search).get('tone') ?? 'meadow') as Tone)
   const stage = new Stage($<HTMLCanvasElement>('view'))
   const fx = new Fx(stage.scene, stage.flashes)
   const sound = new Sound()
@@ -45,7 +47,7 @@ function play(): void {
   stage.scene.add(ring, discs, busMesh, ...doors, campMesh, cells, meds, flareLight, busLight)
 
   // ---------- the run ----------
-  let sim = new Sim(9), demo = true, plate = '', endAt = 0, clock = 0, acc = 0, stop = 0, slow = 0, groanAt = 0, liveAt = 0, look = 0, busted = false
+  let sim = new Sim(9), demo = true, plate = '', endAt = 0, clock = 0, acc = 0, stop = 0, slow = 0, groanAt = 0, liveAt = 0, busted = false
   const people = new Map<number, Body>(), zeds = new Map<number, Body>(), klass = new Map<number, Cls>(), rise = new Map<number, number>(), kick = new Map<number, number>(), swing = new Map<number, number>()
   let corpses: { body: Body; t: number; side: number; vx: number; vz: number }[] = []
   const told = new Set<string>()
@@ -78,7 +80,7 @@ function play(): void {
     sound.wake()
     if (demo || (endAt && clock - endAt > 1.3)) start(false)
   })
-  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle() })
+  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle(); if (e.code === 'KeyP') setTone(TONES[(TONES.indexOf(toneNow()) + 1) % TONES.length]!) })
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
@@ -242,7 +244,7 @@ function play(): void {
       kick.set(p.id, k)
       b.flash.value = Math.max(0, b.flash.value - dt * 6)
       b.pose(dt, { speed: p.state === 'team' ? Math.hypot(p.vx, p.vz) : 0, aim: p.state === 'team' ? Math.min(1, p.aim * 5) : 0, kick: k, cower: p.state === 'lost' ? 1 : 0, fall: p.state === 'down' ? Math.min(1, p.t * 2.4) : 0 })
-      if (p.state === 'team' && Math.hypot(p.vx, p.vz) > 2 && Math.random() < dt * 5) fx.dust(p.x, p.z, stage.night)
+      if (p.state === 'team' && Math.hypot(p.vx, p.vz) > 2 && Math.random() < dt * 5) fx.dust(p.x, p.z)
     }
     const known = new Set([...sim.team, ...sim.lost, ...sim.fallen].map(p => p.id))
     for (const [id, b] of people) if (!known.has(id)) { b.dispose(); people.delete(id) }
@@ -283,10 +285,6 @@ function play(): void {
     discs.count = Math.max(0, sim.team.length - 1)
     for (let i = 1; i < sim.team.length; i++) discs.setMatrixAt(i - 1, M4.makeTranslation(sim.team[i]!.x, 0.035, sim.team[i]!.z))
     discs.instanceMatrix.needsUpdate = true
-    look += angle(L.face - look) * (1 - Math.exp(-dt * 7))
-    stage.torch.position.set(L.x + Math.sin(look) * 0.5, 1.75, L.z + Math.cos(look) * 0.5)
-    stage.torch.target.position.set(L.x + Math.sin(look) * 8, 0.5, L.z + Math.cos(look) * 8)
-    stage.torch.intensity = sim.team.length ? stage.night * 75 : 0
 
     const lost = sim.lost[0]
     flareLight.intensity = lost ? 4.5 + Math.sin(clock * 23) * 1.2 : 0
@@ -366,7 +364,6 @@ function play(): void {
       if (clock > liveAt && !endAt) { liveAt = clock + 0.5; board.live(sim.score, sim.team.length, plate) }
     }
     hud(dt)
-    document.body.className = stage.night > 0.45 ? 'night' : ''
   }
 
   // ---------- keep it smooth on a weak machine ----------
@@ -377,7 +374,7 @@ function play(): void {
     if (n < 90) return
     const avg = sum / n
     sum = n = 0
-    if (avg > 24 && stage.lines > 420) { stage.lines -= 120; stage.resize(); if (stage.lines < 600) stage.torch.castShadow = false }
+    if (avg > 24 && stage.lines > 420) { stage.lines -= 120; stage.resize() }
   }
   function frame(now: number): void {
     requestAnimationFrame(frame)
@@ -394,7 +391,7 @@ function play(): void {
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.
   Object.assign(window, { r9: {
-    stage, fx, sound, get sim() { return sim }, start,
+    stage, fx, sound, setTone, get sim() { return sim }, start,
     cards,
     skip(seconds: number, drive = true) {
       const was = demo

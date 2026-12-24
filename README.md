@@ -40,7 +40,7 @@ Built with three.js, TypeScript and Vite. Every model, texture and sound is made
 | `src/map.ts` | The endless world as data |
 | `src/bodies.ts`, `src/props.ts` | People, the dead, cars, signs, the bus |
 | `src/stage.ts` | Camera, dusk light, the ground |
-| `src/post.ts`, `src/dusk.ts` | The painting itself, ink on cotton paper, and the light that goes from low sun to night |
+| `src/post.ts`, `src/tones.ts` | The painting itself, in oil, and three bright tones for it (`?tone=`, or P while playing) |
 | `src/cast.ts` | The five people: body, clothes, walk, voice |
 | `src/perks.ts`, `src/cards.ts` | The pause with three upgrades: rules, then screen |
 | `src/sound.ts` | Every sound, synthesised |
