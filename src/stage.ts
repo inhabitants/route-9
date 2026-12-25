@@ -144,13 +144,13 @@ export class Stage {
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }
   }
 
-  /** Who the grass bends for, and who the trees get out of the way for. */
-  crowd(team: { x: number; z: number }[], others: { x: number; z: number; r: number }[]): void {
+  /** Who the grass bends for, and who the trees get out of the way for. `up`: how high they stand, on the roof of the bus. */
+  crowd(team: { x: number; z: number }[], others: { x: number; z: number; r: number }[], up = 0): void {
     const v = new THREE.Vector3(), px = this.h / (2 * Math.tan(LENS / 2 * Math.PI / 180))
     AIR.uSee.value.forEach((s, i) => {
       const p = team[i]
       if (!p || i >= TEAM) { s.set(0, 0, 0, 0); return }
-      v.set(p.x, 1, p.z)
+      v.set(p.x, 1 + up, p.z)
       const d = v.distanceTo(this.camera.position)
       v.project(this.camera)
       s.set((v.x + 1) / 2 * this.w, (v.y + 1) / 2 * this.h, d, (i ? 1.25 : 2) * px / d)

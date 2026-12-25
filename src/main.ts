@@ -471,7 +471,7 @@ function play(): void {
     for (const z of sim.zeds) foot(z.x, z.z, isBoss(z.kind) ? 2 : z.kind === 'bloat' || z.kind === 'diver' || z.kind === 'climber' ? 0.95 : z.kind === 'stilt' ? 0.8 : 0.55)
     feet.count = nf
     feet.instanceMatrix.needsUpdate = true
-    stage.crowd(endAt && sim.over === 'out' ? [] : sim.team, sim.zeds.map(z => ({ x: z.x, z: z.z, r: isBoss(z.kind) ? 2.2 : 0.75 })))
+    stage.crowd(endAt && sim.over === 'out' ? [] : sim.team, sim.zeds.map(z => ({ x: z.x, z: z.z, r: isBoss(z.kind) ? 2.2 : 0.75 })), sim.ride ? bus.top : 0)
 
     const lost = sim.lost[0]
     flareLight.intensity = lost ? 4.5 + Math.sin(clock * 23) * 1.2 : 0
@@ -589,7 +589,7 @@ function play(): void {
       for (const e of sim.events) react(e)
       sim.events.length = 0
     }
-    const L = sim.ride ? { x: sim.bus!.x + sim.bus!.dir * 5.8, z: sim.bus!.z * 0.5, vx: 0, vz: 0 } : sim.leader, lead = demo ? 0 : 0.28, k = 1 - Math.exp(-dt * (sim.ride ? 9 : 5))
+    const L = sim.ride ? { x: sim.bus!.x + sim.bus!.dir * (5.8 + sim.ride.v / 9), z: sim.bus!.z * 0.5, vx: 0, vz: 0 } : sim.leader, lead = demo ? 0 : 0.28, k = 1 - Math.exp(-dt * (sim.ride ? 9 : 5))
     stage.eye.x += (L.x + L.vx * lead - stage.eye.x) * k
     stage.eye.z += (L.z + L.vz * lead - stage.eye.z) * k
     place(dt * (stop > 0 ? 0.1 : speed))
