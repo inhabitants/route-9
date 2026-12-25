@@ -8,7 +8,7 @@ Second version, 25 December 2026.
 
 - **Move:** WASD or arrows, a drag anywhere on the screen, or a gamepad stick. There is no other control and no menu. Moving starts the run.
 - **Stand still and the squad fires at full speed.** On the move it fires at half.
-- **Blue smoke** is somebody alive. Reach them and they join, up to five. There are ten people, each with their own weapon, and a different one leads each run.
+- **Blue smoke** is somebody alive. Reach them and they join, up to five. With five, whoever you find goes on ahead and waits for you on the bus. There are ten people, each with their own weapon, and a different one leads each run.
 - **A streak** grows with every kill and pays up to four times the points. A bite ends it and pays it flat.
 - **Somebody whistles** when they are lost nearby. The closer you are, the louder it gets.
 - **Orange** marks a supply drop: reach the crate for an extra upgrade.
@@ -16,8 +16,10 @@ Second version, 25 December 2026.
 - **Whoever fell last at this stop is still out here,** back on their feet, with that player's name on their chest. Lay them to rest for 250 points.
 - **Once a stop, something big comes through,** and the ground turns red where it will pass. A fuel truck with no driver, a wave, an avalanche. It takes the dead too, so lead them into it.
 - **Some upgrades belong to two people** and work while both are standing. Some only work at one stop.
-- **The bus** stops at 1:41 and leaves at 2:25. Every person aboard is worth 250 points.
-- **Miss it and another one comes** 18 seconds later, as many times as it takes. Each one waits less than the last, down to 11 seconds, and every bus you miss makes the dead stronger. At an event (`?booth`) the second bus is the last.
+- **The bus** stops at 1:41 and leaves at 2:25. They get on one by one, 250 points each, and 500 more if all five of you make it.
+- **Whoever gets on the bus stays on it.** The same five go out at the next stop, and if somebody falls, whoever is waiting inside takes the empty place at the stop after. With all ten on board, there is nobody left to find.
+- **Miss it and another one comes** 18 seconds later, as many times as it takes. Each one waits less than the last, down to 11 seconds, and every bus you miss makes the dead stronger and cuts what everything is worth in half. At an event (`?booth`) the second bus is the last.
+- **At the end of a stop** the screen says where every point came from.
 - **M** mutes.
 
 A stop lasts two and a half minutes if you catch the first bus, and has its own score. Riding on is optional, and the points add up. Between two stops the squad rides on the roof for about twelve seconds, and you steer.

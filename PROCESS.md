@@ -157,3 +157,23 @@ Bots at the end of the day (24 runs each):
 - **Cost:** 3 ms a frame at 1024x768 with the sound on. The sounds are ready 9 to 15 seconds after the page opens, on a busy machine, the first ones first, and take about 35 MB of memory.
 
 **Not known yet:** how any of it sounds to a person, on headphones or on a tablet at a noisy stand.
+
+## 25 December 2026, evening: nobody gets lost between two stops
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **What the person directing said after playing the published game:** they really like it. The score and the passage between stops could be better: they left with five people and had three at the next stop.
+- **It was a rule, not a fault.** Only three of the five got off again, so that there was somebody left to find, and nothing on screen said so. The rule is gone. All five go on.
+- **What took its place:** with a full squad, whoever you find goes on ahead and waits on the bus. They take the place of anyone who falls, at the next stop. The bus holds all ten.
+- **Getting on** used to be a cut to the result. Now they climb in one by one while the rest keep shooting, and each one is counted.
+- **The ride:** the camera left the last person on the roof out of the picture on a square screen, and three of the five on a phone. It now steps back until all of them fit.
+- **The score had a hole.** Bots that let the first bus go scored more than bots that caught it: 4,500 against 3,300. Every missed bus now cuts what everything is worth in half, and all five on the bus is worth 500 more. The same bots now score 3,600 either way, and the ones that miss it die more often.
+- **The end of a stop** says where every point came from. The number of people saved today no longer counts the same person at every stop.
+- **The check** now fails if anybody who got on the bus is missing at the next stop, or if a point has no reason.
+
+| Whole trips (40 each) | On the bus, stops 1 to 5 | Squad on the bus, stops 1 to 5 |
+|---|---|---|
+| Clumsy | 90, 86, 77, 75, 89% | 2.7, 2.6, 3.0, 3.5, 3.9 |
+| Average | 98, 100, 95, 95, 97% | 3.7, 4.5, 4.5, 4.6, 4.8 |
+| Good | 95, 97, 97, 92, 88% | 3.7, 4.6, 4.6, 4.5, 4.7 |
+
+**Not known yet:** whether a person finds a full bus as good a reason to go on as the bots' numbers suggest, and what there is left to look for once all ten are on it.

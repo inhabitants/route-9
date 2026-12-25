@@ -2,7 +2,7 @@
 // hundreds of runs in Node and tell us whether the game is fair before a person does.
 import { blocked, depth, eachSolid, isFree, nearestRoad, rng, setPlace, solidsNear } from './map'
 import { along, brew, front, inLane, type Peril, wayOut } from './peril'
-import { deal, PERK, type Perk, PERKS, type PerkId, type Taken } from './perks'
+import { deal, PERK, type Perk, type PerkId, type Taken } from './perks'
 import { type Place, STOP } from './places'
 
 export type Cls = 'pistol' | 'shotgun' | 'rifle' | 'smg' | 'medic' | 'launcher' | 'flamer' | 'crossbow' | 'coil' | 'fists'
@@ -51,7 +51,9 @@ export const RULES = {
   again: 12, waits: [19, 16, 13, 11], buses: 2, // `buses`: how many come by on an event floor, where a turn has to end
   busFar: 34, door: 1.9,
   chain: 2.6, // seconds without a kill before a streak ends
-  supplyAt: 40, stay: 3, // how many get off again at the next stop
+  supplyAt: 40,
+  seat: 250, full: 500, // what each person on the bus is worth, and what it adds when nobody from the squad is missing
+  late: 0.5, // every bus you let go by, everything is worth this much of what it was: missing it is never a plan
   perilAt: 60,
   rest: 250, // what it is worth to lay the last driver to rest
 }
@@ -64,7 +66,7 @@ export const streak = (n: number): number => 1 + Math.min(3, Math.floor(n / 5) *
 
 export interface Person {
   id: number; cls: Cls; x: number; z: number; vx: number; vz: number; face: number
-  hp: number; cool: number; safe: number; state: 'team' | 'lost' | 'down'; t: number; aim: number; healT: number
+  hp: number; cool: number; safe: number; state: 'team' | 'lost' | 'down' | 'aboard'; t: number; aim: number; healT: number
 }
 export interface Zed {
   id: number; kind: ZKind; x: number; z: number; vx: number; vz: number; face: number
@@ -89,7 +91,10 @@ export type Ev =
   | { type: 'down'; id: number; x: number; z: number; left: number; leader: boolean; alone: boolean }
   | { type: 'turn'; person: number; id: number }
   | { type: 'lost'; id: number; x: number; z: number }
-  | { type: 'rescue'; id: number; cls: Cls; n: number }
+  /** `ahead`: the squad was full, so this one goes on to the stop alone. */
+  | { type: 'rescue'; id: number; cls: Cls; n: number; ahead: boolean; gain: number }
+  /** One more on the bus. Without an id: everyone who went on ahead, at once. */
+  | { type: 'aboard'; id: number; n: number; gain: number }
   | { type: 'item'; kind: Item['kind'] }
   | { type: 'level'; level: number }
   | { type: 'perk'; id: PerkId; cls: Cls | null }
@@ -122,11 +127,11 @@ export interface Input { x: number; z: number }
 /** Everyone who can be driving when a trip begins. The order is the order of the queue. */
 export const LEADS: Cls[] = ['pistol', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
 /** What a trip carries from one stop to the next. */
-export interface Trip { /** An event floor: the last bus is the last bus. */ booth?: boolean; stop: number; place: Place; squad: Cls[]; seen: Cls[]; taken: Taken; level: number; points: number; camp: Camp | null; seed: number | null }
+export interface Trip { /** An event floor: the last bus is the last bus. */ booth?: boolean; stop: number; place: Place; squad: Cls[]; /** Everyone on the bus who has no place in the squad yet. */ inside: Cls[]; seen: Cls[]; taken: Taken; level: number; points: number; camp: Camp | null; seed: number | null }
 /** What the last one to fall here left behind: how many they had found, and who they were. */
 export interface Camp { n: number; lead: Cls }
 /** `seed` fixes the whole trip, stop after stop: that is how everyone gets the same road on the same day. */
-export const trip = (place: Place = 'meadow', lead: Cls = 'pistol', camp: Camp | null = null, seed: number | null = null): Trip => ({ stop: 0, place, squad: [lead], seen: [lead], taken: {}, level: 0, points: 0, camp, seed })
+export const trip = (place: Place = 'meadow', lead: Cls = 'pistol', camp: Camp | null = null, seed: number | null = null): Trip => ({ stop: 0, place, squad: [lead], inside: [], seen: [lead], taken: {}, level: 0, points: 0, camp, seed })
 const LEVELS = [6, 15, 28, 45, 66, 92, 124]
 
 export class Sim {
@@ -157,6 +162,15 @@ export class Sim {
   /** Was the last driver laid to rest? Null when there is nobody to lay. */
   rested: boolean | null = null
   peril: Peril | null = null
+  /** Found while the squad was full: they go on to the stop alone, and `going` are the ones still in sight. */
+  ahead: Cls[] = []
+  going: Person[] = []
+  /** On the bus since an earlier stop, waiting for a place in the squad. */
+  readonly inside: Cls[]
+  /** The door is open and everyone is getting on. The clock has stopped, and nothing can bite them any more. */
+  climb: { t: number; wait: number; n: number } | null = null
+  /** Where the points of this stop came from. */
+  tally = { dead: 0, rest: 0, bus: 0, full: 0, found: 0, road: 0 }
   /** On the way in, before the clock starts. */
   ride: { t: number; v: number; bump: number; spawn: number } | null = null
   readonly place: Place
@@ -186,6 +200,8 @@ export class Sim {
   private spared = false
   private queue: Cls[]
   private from: number
+  /** Up to this id, they came on the bus. */
+  private rode: number
 
   constructor(seed: number, how: Trip = trip()) {
     this.r = rng(seed)
@@ -199,6 +215,8 @@ export class Sim {
     this.from = how.level
     this.taken = { ...how.taken }
     this.seen = [...how.seen]
+    this.inside = [...how.inside]
+    this.rode = how.stop ? how.squad.length : 0
     setPlace(how.place)
     how.squad.forEach((c, i) => this.team.push(this.person(c, i ? (i % 2 ? 1.1 : -1.1) : 0, how.stop ? 1.4 + i * 0.4 : -1.5 + i * 0.4, 'team')))
     // Whoever has not been met yet comes first. Doc never comes first of all: nobody is hurt yet.
@@ -230,12 +248,15 @@ export class Sim {
 
   get leader(): Person { return this.team[0] ?? this.fallen[this.fallen.length - 1]! }
   get score(): number { return this.points + this.chain.pot + Math.floor(this.t) }
-  /** What the next stop begins with: everyone on the bus is safe, and up to three of them get off again. */
+  /** People on the bus who were not on it when it got here. */
+  get fresh(): number { return this.team.filter(p => p.id > this.rode).length + this.ahead.length }
+  /** Whoever got on the bus is still on it at the next stop. Five of them go out again, and whoever is inside takes the place of anyone who fell. */
   onward(place: Place, camp: Camp | null = null): Trip {
-    const cards = (c: Cls) => PERKS_OF(c, this.taken), [lead, ...rest] = this.team.map(p => p.cls)
-    const squad = [lead ?? 'pistol', ...rest.map((c, i) => [cards(c) - i * 0.01, c] as const).sort((a, b) => b[0] - a[0]).map(q => q[1])].slice(0, RULES.stay)
-    return { booth: this.booth, stop: this.stop + 1, place, squad, seen: this.seen, taken: { ...this.taken }, level: this.from + this.level, points: this.score, camp, seed: this.daily === null ? null : (Math.imul(this.daily, 48271) + 9) >>> 0 }
+    const all = [...this.team.map(p => p.cls), ...this.inside, ...this.ahead]
+    return { booth: this.booth, stop: this.stop + 1, place, squad: all.slice(0, RULES.teamMax), inside: all.slice(RULES.teamMax), seen: this.seen, taken: { ...this.taken }, level: this.from + this.level, points: this.score, camp, seed: this.daily === null ? null : (Math.imul(this.daily, 48271) + 9) >>> 0 }
   }
+  private worth(n: number): number { return Math.ceil(n * RULES.late ** this.missed) }
+  private pay(what: keyof Sim['tally'], n: number): number { this.tally[what] += n; this.points += n; return n }
 
   private has(id: PerkId): number { return this.taken[id] ?? 0 }
   /** A card for two, or for one place: taken, and everything it needs is here. */
@@ -310,6 +331,7 @@ export class Sim {
   step(dt: number, input: Input): void {
     if (this.over !== 'no' || this.offer) return
     if (this.ride) { this.drive(dt, input); return }
+    if (this.climb) { this.getOn(dt); return }
     if (this.team.length && this.cells >= this.need(this.level)) {
       this.level++
       this.offer = deal(this.deck, this.team.map(p => p.cls), this.taken, this.place)
@@ -425,6 +447,7 @@ export class Sim {
     const L = this.team[0]
     const pace = L && Math.hypot(L.vx, L.vz) > 1.5 ? [RULES.runFire, 0.7, 0.88][this.has('steady')]! : 1
     for (const p of this.team) {
+      if (p.state === 'aboard') continue
       const g = this.gun(p.cls)
       p.cool -= dt * (g.way === 'fist' ? 1 : pace)
       p.aim = Math.max(0, p.aim - dt)
@@ -528,7 +551,7 @@ export class Sim {
   /** The streak is over: its points, times what it was worth. A bite pays them flat. */
   private bank(broken: boolean): void {
     const { n, pot } = this.chain, mult = broken ? 1 : streak(n), gain = Math.round(pot * mult)
-    this.points += gain
+    this.pay('dead', gain)
     this.chain = { n: 0, pot: 0, t: 0 }
     if (n >= 5) this.events.push({ type: 'bank', n, mult, gain, broken })
   }
@@ -548,7 +571,7 @@ export class Sim {
     s.t += dt
     if (s.t > 1 && !this.offer && this.team.some(p => Math.hypot(p.x - s.x, p.z - s.z) < 1.35)) {
       this.supply = null
-      this.points += 40
+      this.pay('road', this.worth(40))
       this.offer = deal(this.deck, this.team.map(p => p.cls), this.taken, this.place)
       this.events.push({ type: 'opened' })
     } else if (s.t > 45) this.supply = null
@@ -610,12 +633,12 @@ export class Sim {
     if (z.hp > 0) return
     this.kills++
     this.chain.n++
-    this.chain.pot += s.score
+    this.chain.pot += this.worth(s.score)
     this.chain.t = RULES.chain * (1 + this.has('streak') * 0.4)
     this.best = Math.max(this.best, this.chain.n)
     this.events.push({ type: 'kill', id: z.id, kind: z.kind, x: z.x, z: z.z, dx, dz })
-    if (this.ride) { this.cells += s.cells; this.points += s.cells * 2; return } // nobody gets off to pick them up
-    if (z.named) { this.rested = true; this.points += RULES.rest; this.events.push({ type: 'rest', x: z.x, z: z.z, gain: RULES.rest }) }
+    if (this.ride) { this.cells += s.cells; this.pay('road', s.cells * 2); return } // nobody gets off to pick them up
+    if (z.named) { this.rested = true; this.events.push({ type: 'rest', x: z.x, z: z.z, gain: this.pay('rest', this.worth(RULES.rest)) }) }
     for (let i = 0; i < s.cells + (z.named ? 5 : 0); i++) this.drop('cell', z.x + (this.r() - 0.5) * (0.4 + s.r * 1.6), z.z + (this.r() - 0.5) * (0.4 + s.r * 1.6))
     if (isBoss(z.kind) || (z.kind !== 'crawler' && this.r() < 0.05)) this.drop('med', z.x, z.z)
     if (z.kind === 'bloat' || z.kind === 'diver') this.boom(z.x, z.z) // gas, or the tank on his back
@@ -631,7 +654,7 @@ export class Sim {
   }
 
   private bite(p: Person, dmg: number): void {
-    if (p.safe > 0 || p.state === 'down') return
+    if (p.safe > 0 || p.state === 'down' || p.state === 'aboard') return
     const alone = p.state === 'lost'
     p.hp -= dmg
     p.safe = 1.1
@@ -677,7 +700,7 @@ export class Sim {
       if (z.dash > 0) { this.charge(z, dt, prey); continue }
       let best: Person | null = null, bd = 1e9
       for (const p of prey) {
-        if (p.state === 'down') continue
+        if (p.state === 'down' || p.state === 'aboard') continue
         const d = Math.hypot(p.x - z.x, p.z - z.z) + (p.state === 'lost' ? 4 : 0)
         if (d < bd) { bd = d; best = p }
       }
@@ -800,7 +823,7 @@ export class Sim {
           for (const p of this.team) p.hp = this.life
         } else {
           this.cells++
-          this.points += 2
+          this.pay('road', 2)
         }
       }
     }
@@ -818,11 +841,12 @@ export class Sim {
     const L = this.team[0]
     if (!L) return
     this.lostT -= dt
-    if (this.lostT <= 0 && !this.lost.length && this.team.length < RULES.teamMax && this.t < this.bell.leaves - 12) {
+    const at = this.queue.findIndex(c => !this.team.some(p => p.cls === c) && !this.inside.includes(c) && !this.ahead.includes(c)) // nobody, once all ten are on the bus
+    if (this.lostT <= 0 && !this.lost.length && at >= 0 && this.t < this.bell.leaves - 12) {
       const a = this.joined === 0 ? (this.who() < 0.5 ? 0.35 : Math.PI - 0.35) : this.who() * Math.PI * 2
       const d = this.joined === 0 ? 10 : 14 + this.who() * 5
       const s = this.free(L.x + Math.cos(a) * d, L.z + Math.sin(a) * d, 0.8)
-      const at = this.queue.findIndex(c => !this.team.some(p => p.cls === c)), cls = this.queue.splice(Math.max(0, at), 1)[0]!
+      const cls = this.queue.splice(at, 1)[0]!
       this.queue.push(cls)
       if (!this.seen.includes(cls)) this.seen.push(cls)
       const p = this.person(cls, s.x, s.z, 'lost')
@@ -839,21 +863,33 @@ export class Sim {
       p.safe = Math.max(0, p.safe - dt)
       if (Math.hypot(p.x - L.x, p.z - L.z) < 1.5) {
         this.lost = this.lost.filter(q => q !== p)
+        const ahead = this.team.length >= RULES.teamMax
         p.state = 'team'
         p.hp = this.life
         p.safe = 1
-        this.team.push(p)
+        p.t = 0
+        if (ahead) { this.ahead.push(p.cls); this.going.push(p) } else this.team.push(p)
         this.joined++
         this.rescued++
-        this.points += 50
-        this.lostT = 9 + this.joined * 2
-        this.events.push({ type: 'rescue', id: p.id, cls: p.cls, n: this.team.length })
+        this.lostT = ahead ? 24 : 9 + this.joined * 2 // a full squad finds fewer, so there is somebody left for the stops after this one
+        this.events.push({ type: 'rescue', id: p.id, cls: p.cls, n: this.team.length, ahead, gain: this.pay('found', this.worth(50)) })
       } else if (Math.hypot(p.x - L.x, p.z - L.z) > 34) {
         this.lost = this.lost.filter(q => q !== p)
         this.lostT = 2
       }
     }
     if (!this.lost.length && this.lostT < -1) this.lostT = 6
+    // Whoever goes on ahead: to the bus if it is there, or else down the road it will come by.
+    const bus = this.bus?.state === 'waiting' ? this.bus : null
+    for (const p of this.going) {
+      p.t += dt
+      const dx = bus ? bus.x - p.x : Math.sign(p.x - L.x || 1) * 9, dz = (bus ? bus.z : nearestRoad(p.z)) - p.z, d = Math.hypot(dx, dz) || 1, e = 1 - Math.exp(-dt * 8)
+      p.vx += (dx / d * 6 - p.vx) * e; p.vz += (dz / d * 6 - p.vz) * e
+      p.x += p.vx * dt; p.z += p.vz * dt
+      p.face = Math.atan2(p.vx, p.vz)
+      this.slide(p, 0.34)
+    }
+    this.going = this.going.filter(p => p.t < 9 && Math.hypot(p.x - L.x, p.z - L.z) < 20 && !(bus && Math.abs(p.x - bus.x) < 5.2 && Math.abs(p.z - bus.z) < 2.2))
   }
 
   private common(): ZKind { const b = STOP[this.place].base; return b[Math.floor(this.crowd() * b.length)]! }
@@ -938,7 +974,7 @@ export class Sim {
       i.t = 0 // they keep until you get there
       if (i.kind !== 'cell' || Math.abs(i.x - b.x) > RIDE.nose || Math.abs(i.z - b.z) > wide) return true
       this.cells++
-      this.points += 2
+      this.pay('road', 2)
       this.events.push({ type: 'item', kind: 'cell' })
       return false
     })
@@ -978,7 +1014,35 @@ export class Sim {
     } else if (this.t > this.bell.leaves) { b.state = 'leaving'; this.miss(); this.events.push({ type: 'bus', state: 'leaving' }) }
     if (b.state !== 'waiting') {
       for (const z of [...this.zeds]) if (Math.abs(z.x - b.x) < 5.6 && Math.abs(z.z - b.z) < 1.9 + ZED[z.kind].r) this.hurt(z, 40, b.dir, 0, 9)
-    } else if (Math.hypot(Math.max(0, Math.abs(L.x - b.x) - 4.9), Math.max(0, Math.abs(L.z - b.z) - 1.45)) < RULES.door) this.finish(true)
+    } else if (Math.hypot(Math.max(0, Math.abs(L.x - b.x) - 4.9), Math.max(0, Math.abs(L.z - b.z) - 1.45)) < RULES.door) this.climb = { t: 0, wait: 0.12, n: 0 }
+  }
+
+  /** One by one, each up the step closest to them, while the others keep shooting. Every one of them is counted where you can see it. */
+  private getOn(dt: number): void {
+    const c = this.climb!, b = this.bus!
+    c.t += dt
+    c.wait -= dt
+    for (const p of this.team) {
+      p.safe = 1
+      if (p.state === 'aboard') continue
+      const side = Math.sign(p.z - b.z) || 1, dx = Math.max(b.x - 3.6, Math.min(b.x + 3.6, p.x)) - p.x, dz = b.z + side * 1.9 - p.z, d = Math.hypot(dx, dz), v = Math.min(6.5, d * 9)
+      p.vx = d > 0.3 ? dx / d * v : 0
+      p.vz = d > 0.3 ? dz / d * v : 0
+      p.x += p.vx * dt
+      p.z += p.vz * dt
+      if ((d > 0.3 && c.t < 1.6) || c.wait > 0) continue
+      p.state = 'aboard'
+      c.wait = 0.2
+      c.n++
+      this.events.push({ type: 'aboard', id: p.id, n: c.n, gain: this.pay('bus', this.worth(RULES.seat)) })
+    }
+    this.shoot(dt)
+    this.fly(dt)
+    this.moveZeds(dt)
+    if (c.n < this.team.length || c.wait > 0) return
+    if (this.ahead.length) this.events.push({ type: 'aboard', id: 0, n: c.n + this.ahead.length, gain: this.pay('bus', this.worth(this.ahead.length * RULES.seat)) })
+    if (this.team.length === RULES.teamMax) this.pay('full', this.worth(RULES.full))
+    this.finish(true)
   }
 
   /** The one that left was the last one there is. */
@@ -999,12 +1063,9 @@ export class Sim {
     if (this.over !== 'no') return
     this.over = out ? 'out' : 'dead'
     if (this.chain.n) this.bank(false)
-    if (out) this.points += this.team.length * 250
     this.events.push({ type: 'end', out })
   }
 }
-
-const PERKS_OF = (c: Cls, t: Taken): number => PERKS.reduce((n, p) => n + (p.cls === c || p.mate === c ? t[p.id] ?? 0 : 0), 0)
 
 export function angle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2

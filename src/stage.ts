@@ -39,6 +39,8 @@ export class Stage {
   readonly renderer: THREE.WebGLRenderer
   readonly camera = new THREE.PerspectiveCamera(LENS, 1, 4, 220)
   readonly eye = new THREE.Vector3()
+  /** How many steps back the camera takes: on a narrow screen the whole bus has to fit. */
+  wide = 1
   readonly right = new THREE.Vector3(Math.cos(AZ), 0, -Math.sin(AZ))
   readonly ahead = new THREE.Vector3(-Math.sin(AZ), 0, -Math.cos(AZ))
   private back = new THREE.Vector3(Math.sin(AZ) * Math.cos(EL), Math.sin(EL), Math.cos(AZ) * Math.cos(EL))
@@ -148,6 +150,9 @@ export class Stage {
     return { x: this.right.x * x + this.ahead.x * y, z: this.right.z * x + this.ahead.z * y }
   }
 
+  /** Metres of road on each side of the middle of the screen. */
+  get across(): number { return Math.tan(LENS / 2 * Math.PI / 180) * this.far * this.camera.aspect / this.right.x }
+
   /** Ground point to CSS pixels. */
   toScreen(x: number, y: number, z: number): { x: number; y: number } {
     const v = new THREE.Vector3(x, y, z).project(this.camera)
@@ -204,7 +209,8 @@ export class Stage {
     this.hurt = Math.max(0, this.hurt - dt * 1.6)
     const now = performance.now() / 1000, sh = this.shake * this.shake * 0.5, up = new THREE.Vector3().crossVectors(this.back, this.right)
     const at = this.eye.clone().addScaledVector(this.right, Math.sin(now * 61) * sh).addScaledVector(up, Math.cos(now * 47) * sh)
-    this.camera.position.copy(at).addScaledVector(this.back, this.far)
+    AIR.uFar.value = this.far * this.wide
+    this.camera.position.copy(at).addScaledVector(this.back, this.far * this.wide)
     this.camera.up.set(0, 1, 0)
     this.camera.lookAt(at)
     this.camera.updateMatrixWorld()

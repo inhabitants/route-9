@@ -67,8 +67,9 @@ ol{list-style:none;padding:0}
 .wait{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--sky);transform:scaleX(0);transform-origin:left}
 #end{background:radial-gradient(ellipse at center,#f4eee0e6 20%,#f4eee08c 75%);color:var(--text);gap:14px}
 #end h2{font-size:clamp(44px,9.5vmin,88px);font-weight:800;line-height:.92;max-width:12em;letter-spacing:-.01em}
-#end .sum{font-size:26px;display:flex;gap:26px;flex-wrap:wrap;justify-content:center;color:var(--soft)}
-#end .sum b{color:var(--text)}
+#end .sum{display:flex;gap:10px 30px;flex-wrap:wrap;justify-content:center;padding:0;list-style:none;color:var(--soft);font-size:19px}
+#end .sum li{display:grid;justify-items:center}
+#end .sum b{color:var(--text);font-size:29px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 #end .big{font-size:clamp(58px,12vmin,104px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1;color:var(--blue)}
 #end .camp{font-size:22px;max-width:26em;color:var(--soft);text-wrap:balance}
 #end .again{font-size:22px;margin-top:8px}
@@ -91,8 +92,11 @@ ol{list-style:none;padding:0}
 #who{display:flex;align-items:center;gap:14px;padding:9px 20px 9px 9px;border-radius:14px;background:#fffaf0ea;text-align:left;font-size:22px;line-height:1.1}
 #who img{width:78px;height:78px;border-radius:9px}
 #who b{display:block;font-size:28px;font-weight:700;color:var(--blue)}
-.crew{display:flex;gap:10px;justify-content:center}
+.crew{display:flex;gap:10px;justify-content:center;align-items:flex-end;flex-wrap:wrap}
+.crew>div{display:flex;gap:5px;flex-wrap:wrap;margin-left:8px}
+.crew>div span{flex-basis:100%;text-align:left;font-size:17px;color:var(--soft)}
 .crew img{width:clamp(54px,11vmin,92px);height:clamp(54px,11vmin,92px);border-radius:14px;border:3px solid var(--blue)}
+.crew>div img{width:clamp(34px,6.4vmin,56px);height:clamp(34px,6.4vmin,56px);border-width:2px;border-radius:9px}
 .way{position:relative;display:flex;gap:clamp(16px,4vw,46px);align-items:flex-start;margin-top:8px}
 .way li{position:relative;display:grid;justify-items:center;min-width:84px}
 .way li+li::before{content:'';position:absolute;right:calc(50% + 32px);top:23px;width:calc(100% + clamp(16px,4vw,46px) - 64px);border-top:5px dotted var(--blue)}
@@ -136,7 +140,17 @@ ol{list-style:none;padding:0}
  .slot{width:62px;height:44px;padding:4px 7px 7px}.slot span{font-size:14px}.slot i{height:6px}#squad{gap:5px}.go .keys{display:none}.touch{display:inline}.badge{min-width:98px;padding:0 8px 4px}.badge i{margin:0 -8px 2px;font-size:11px}.badge b{font-size:21px}#top3{gap:8px}.foot{bottom:30px}#low{bottom:30px}}
 @media(max-width:640px){#cards{padding:14px}.hand{flex-direction:column;gap:10px}.hand button{flex:none;display:grid;grid-template-columns:118px 1fr;grid-template-rows:auto auto 1fr auto;padding:0 0 10px;min-height:128px;transform:none}.hand .art{grid-row:1/5;height:calc(100% + 10px);aspect-ratio:auto;margin:0}.hand small{padding-top:9px}.hand small,.hand strong,.hand em,.had{padding-left:12px;padding-right:10px}.hand strong{font-size:25px}.hand em{font-size:18px;margin:3px 0 8px}}
 @media(max-height:560px) and (min-width:641px){.hand .art{aspect-ratio:2/1}.hand em{font-size:17px}.hand strong{font-size:25px}}
+@media(max-height:480px){#end{gap:5px;padding:8px}#end>*{flex-shrink:0}#end h2{font-size:32px}#end .big{font-size:42px}.crew img{width:40px;height:40px;border-radius:9px}.crew>div{align-items:flex-end}.crew>div span{flex-basis:auto;font-size:15px}.crew>div img{width:30px;height:30px}#end .badge b{font-size:20px}.way{margin-top:2px}.way svg{width:32px;height:32px;padding:6px}.way li+li::before{top:14px;right:calc(50% + 22px);width:calc(100% + clamp(16px,4vw,46px) - 44px)}.way b{font-size:18px;margin-top:2px}.way small{font-size:14px}#end .sum{font-size:15px}#end .sum b{font-size:21px}#end .camp{font-size:15px;max-width:none}#end .again{font-size:18px;margin-top:0;padding-bottom:8px}}
 @media(prefers-reduced-motion:reduce){.go,#board li.new{animation:none}}
+
+/* Points, where they were earned, and who is already on the bus. */
+.pop{position:absolute;transform:translate(-50%,-50%);font-size:32px;font-weight:800;color:#d4580a;text-shadow:0 0 10px var(--halo),0 0 4px var(--halo),0 0 2px var(--halo);opacity:0}
+.pop.on{animation:rise 1s ease-out}
+@keyframes rise{0%{opacity:1;transform:translate(-50%,-50%) scale(1.4)}18%{transform:translate(-50%,-60%)}65%{opacity:1}to{opacity:0;transform:translate(-50%,-190%)}}
+#inside{text-align:right;font-size:18px;font-weight:700;color:var(--blue);text-shadow:0 0 8px var(--halo),0 0 3px var(--halo);margin-bottom:5px}
+#inside:empty{display:none}
+.slot.aboard{background:var(--sky);color:#fff}
+.slot.aboard i{background:#fff}
 
 /* A hint must not show through behind the three cards. */
 body:has(#cards:not([hidden])) #note { visibility: hidden }
