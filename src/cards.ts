@@ -6,6 +6,7 @@ import { Glass } from './glass'
 import { AIR } from './look'
 import { model } from './models'
 import type { Perk, PerkId, Taken } from './perks'
+import { STOP } from './places'
 import type { Cls } from './sim'
 import { skyAt } from './stage'
 
@@ -51,9 +52,10 @@ export class Cards {
     this.since = performance.now() / 1000
     this.el.innerHTML = `<h2>${title}</h2><div class="hand"></div>`
     offer.forEach((p, i) => {
-      const b = document.createElement('button'), had = taken[p.id] ?? 0, who = p.cls ? CAST[p.cls] : null
-      b.innerHTML = `<span class="art">${p.cls ? `<img alt="" src="${this.face(p.cls)}">` : `<svg viewBox="0 0 100 100" aria-hidden="true">${ICON[p.id] ?? ''}</svg>`}</span>
-        <small>${who ? `${who.name}, ${who.gun}` : 'Everyone'}</small><strong>${p.name}</strong><em>${p.text}</em>
+      const b = document.createElement('button'), had = taken[p.id] ?? 0, who = p.cls ? CAST[p.cls] : null, mate = p.mate ? CAST[p.mate] : null
+      if (mate || p.place) b.className = 'rare'
+      b.innerHTML = `<span class="art${mate ? ' two' : ''}">${p.cls ? [p.cls, p.mate].map(c => c ? `<img alt="" src="${this.face(c)}">` : '').join('') : `<svg viewBox="0 0 100 100" aria-hidden="true">${ICON[p.id] ?? ''}</svg>`}</span>
+        <small>${who && mate ? `${who.name} and ${mate.name}` : who && p.place ? `${who.name}, at ${STOP[p.place].name.replace('The', 'the')}` : who ? `${who.name}, ${who.gun}` : 'Everyone'}</small><strong>${p.name}</strong><em>${p.text}</em>
         <span class="had">${p.max < 9 ? Array.from({ length: p.max }, (_, k) => `<i class="${k < had ? 'in' : k === had ? 'next' : ''}"></i>`).join('') : ''}</span><span class="wait"></span>`
       b.addEventListener('click', () => this.take(i))
       b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') this.mark(i) })

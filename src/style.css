@@ -69,7 +69,7 @@ ol{list-style:none;padding:0}
 #end .sum{font-size:26px;display:flex;gap:26px;flex-wrap:wrap;justify-content:center;color:var(--soft)}
 #end .sum b{color:var(--text)}
 #end .big{font-size:clamp(58px,12vmin,104px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1;color:var(--blue)}
-#end .camp{font-size:22px;max-width:26em;color:var(--soft)}
+#end .camp{font-size:22px;max-width:26em;color:var(--soft);text-wrap:balance}
 #end .again{font-size:22px;margin-top:8px}
 #sign{position:fixed;right:max(20px,env(safe-area-inset-right));top:20px;color:var(--text);text-decoration:none;font-size:20px;font-weight:500;text-shadow:0 0 10px var(--halo),0 0 4px var(--halo)}
 #sign b{font-weight:700}
@@ -139,3 +139,35 @@ ol{list-style:none;padding:0}
 
 /* A hint must not show through behind the three cards. */
 body:has(#cards:not([hidden])) #note { visibility: hidden }
+
+/* The wheel changes hands. */
+#pass{background:var(--veil);color:var(--text);z-index:2;gap:0}
+#pass img{width:min(46vh,72vw);border-radius:14px;border:6px solid var(--sky)}
+#pass p{display:grid;justify-items:center;margin-top:20px}
+#pass small{font-size:22px;color:var(--red);font-weight:700}
+#pass b{font-size:clamp(44px,9vmin,84px);font-weight:800;line-height:1}
+#pass span{font-size:clamp(22px,4vmin,32px);margin-top:8px}
+#pass i{width:min(46vh,72vw);height:7px;margin-top:18px;border-radius:4px;background:var(--sky);transform-origin:center}
+
+/* The road of the day. */
+#daily{pointer-events:auto;display:flex;align-items:center;gap:12px;margin-bottom:6px;padding:7px 16px 7px 9px;border:3px solid var(--paper);outline:3px solid var(--blue);border-radius:12px;background:var(--blue);color:var(--paper);font:inherit;font-size:20px;line-height:1.05;text-align:left;cursor:pointer;touch-action:manipulation}
+#daily:hover,#daily:focus-visible{outline-width:6px}
+#daily svg{width:44px;height:44px;fill:#fff}
+#daily b{display:block;font-size:26px;font-weight:700}
+#daily kbd{margin-left:6px;text-align:center;background:var(--paper);color:var(--blue);border-color:#b9c6d4}
+@media(hover:none){#daily kbd{display:none}}
+@media(min-width:641px) and (max-width:1120px){#top3 li:nth-child(n+3){display:none}}
+
+/* Whoever wears the plate. */
+.mark.who{color:var(--red)}
+.mark.tag .plate{min-width:0;padding:2px 9px 3px;border-color:var(--red);transform:scale(.86);transform-origin:50% 100%}
+.mark.tag .plate b{font-size:25px;color:#173a63}
+
+/* A card for two. */
+.hand .rare{background:#fff1d6}
+.hand .rare small{color:#b24a06}
+.hand .rare.on{outline-color:#ff8a1f}
+.hand .rare .wait{background:#ff8a1f}
+.hand .art.two{display:flex}
+.hand .art.two img{width:50%;height:100%}
+.hand .art.two img+img{border-left:4px solid #fff1d6}

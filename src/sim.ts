@@ -1,7 +1,8 @@
 // The rules. No screen, no sound: a run is a seed plus a stream of directions, so bots can play
 // hundreds of runs in Node and tell us whether the game is fair before a person does.
-import { blocked, depth, eachSolid, isFree, nearestRoad, rng, setPlace } from './map'
-import { deal, type Perk, PERKS, type PerkId, type Taken } from './perks'
+import { blocked, depth, eachSolid, isFree, nearestRoad, rng, setPlace, solidsNear } from './map'
+import { along, brew, front, inLane, type Peril, wayOut } from './peril'
+import { deal, PERK, type Perk, PERKS, type PerkId, type Taken } from './perks'
 import { type Place, STOP } from './places'
 
 export type Cls = 'pistol' | 'shotgun' | 'rifle' | 'smg' | 'medic' | 'launcher' | 'flamer' | 'crossbow' | 'coil' | 'fists'
@@ -49,7 +50,13 @@ export const RULES = {
   busFar: 34, door: 1.9,
   chain: 2.6, // seconds without a kill before a streak ends
   supplyAt: 40, stay: 3, // how many get off again at the next stop
+  perilAt: 60,
+  rest: 250, // what it is worth to lay the last driver to rest
 }
+/** The stretch between two stops: the squad on the roof, and the bus is yours. */
+export const RIDE = { len: 150, speed: 15.5, half: 1.45, nose: 4.9, side: 2.9 }
+/** Where each of them stands on the roof: along the bus, then across it. */
+export const ROOF: [number, number][] = [[2.9, 0], [1.55, 0.25], [0.1, -0.1], [-1.25, 0.25], [-2.7, -0.1]]
 /** What a streak is worth: nothing extra for four, half as much again from five, four times at thirty. */
 export const streak = (n: number): number => 1 + Math.min(3, Math.floor(n / 5) * 0.5)
 
@@ -60,12 +67,16 @@ export interface Person {
 export interface Zed {
   id: number; kind: ZKind; x: number; z: number; vx: number; vz: number; face: number
   hp: number; max: number; wind: number; rest: number; dodge: number; side: number; hurt: number; spill: number; from: number
+  /** Whoever drove here last, with their plate on: still waiting at the camp, or already up. */
+  named: 'waits' | 'up' | null; cls: Cls | null
+  /** Pointed out by Dot, until then; already caught fire from someone else once. */
+  spot: number; lit: boolean
   /** Seconds left of: burning, being nailed to the ground, a charge (and until the next one). */
   burn: number; pin: number; dash: number; again: number; dx: number; dz: number
 }
-export interface Shell { x: number; z: number; t: number; dmg: number; blast: number; kick: number }
+export interface Shell { x: number; z: number; t: number; dmg: number; blast: number; kick: number; burn: number; pin: number }
 export interface Item { id: number; kind: 'cell' | 'med'; x: number; z: number; t: number; pull: number }
-export interface Bus { x: number; z: number; dir: number; stopX: number; state: 'coming' | 'waiting' | 'leaving' }
+export interface Bus { x: number; z: number; dir: number; stopX: number; state: 'riding' | 'coming' | 'waiting' | 'leaving' }
 
 export type Ev =
   | { type: 'shot'; id: number; cls: Cls; x: number; z: number; tx: number; tz: number; hit: boolean }
@@ -94,6 +105,14 @@ export type Ev =
   | { type: 'opened' }
   | { type: 'saved'; id: number }
   | { type: 'bus'; state: Bus['state'] }
+  | { type: 'peril'; peril: Peril }
+  | { type: 'crash'; x: number; z: number; r: number }
+  | { type: 'swept'; id: number; x: number; z: number }
+  | { type: 'shove'; id: number; r: number }
+  | { type: 'wake'; id: number }
+  | { type: 'rest'; x: number; z: number; gain: number }
+  | { type: 'bump'; x: number; z: number }
+  | { type: 'arrive' }
   | { type: 'end'; out: boolean }
 
 export interface Input { x: number; z: number }
@@ -101,8 +120,11 @@ export interface Input { x: number; z: number }
 /** Everyone who can be driving when a trip begins. The order is the order of the queue. */
 export const LEADS: Cls[] = ['pistol', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
 /** What a trip carries from one stop to the next. */
-export interface Trip { stop: number; place: Place; squad: Cls[]; seen: Cls[]; taken: Taken; level: number; points: number; camp: number }
-export const trip = (place: Place = 'meadow', lead: Cls = 'pistol', camp = 0): Trip => ({ stop: 0, place, squad: [lead], seen: [lead], taken: {}, level: 0, points: 0, camp })
+export interface Trip { stop: number; place: Place; squad: Cls[]; seen: Cls[]; taken: Taken; level: number; points: number; camp: Camp | null; seed: number | null }
+/** What the last one to fall here left behind: how many they had found, and who they were. */
+export interface Camp { n: number; lead: Cls }
+/** `seed` fixes the whole trip, stop after stop: that is how everyone gets the same road on the same day. */
+export const trip = (place: Place = 'meadow', lead: Cls = 'pistol', camp: Camp | null = null, seed: number | null = null): Trip => ({ stop: 0, place, squad: [lead], seen: [lead], taken: {}, level: 0, points: 0, camp, seed })
 const LEVELS = [6, 15, 28, 45, 66, 92, 124]
 
 export class Sim {
@@ -130,11 +152,22 @@ export class Sim {
   shells: Shell[] = []
   heading = 0
   camp: { x: number; z: number } | null = null
+  /** Was the last driver laid to rest? Null when there is nobody to lay. */
+  rested: boolean | null = null
+  peril: Peril | null = null
+  /** On the way in, before the clock starts. */
+  ride: { t: number; v: number; bump: number; spawn: number } | null = null
   readonly place: Place
   readonly stop: number
   readonly before: number
   readonly seen: Cls[]
+  /** Chance comes in separate streams: how well you shoot must not change who is out there, or what falls from the sky. */
   private r: () => number
+  private who: () => number
+  private deck: () => number
+  private crowd: () => number
+  private sky: () => number
+  private daily: number | null
   private next = 1
   private spawnT = 1.1
   private lostT = 3.2
@@ -147,6 +180,8 @@ export class Sim {
 
   constructor(seed: number, how: Trip = trip()) {
     this.r = rng(seed)
+    ;[this.who, this.deck, this.crowd, this.sky] = [11, 23, 37, 53].map(k => rng(seed ^ k * 0x9e3779b1)) as [() => number, () => number, () => number, () => number]
+    this.daily = how.seed
     this.place = how.place
     this.stop = how.stop
     this.points = this.before = how.points
@@ -156,16 +191,27 @@ export class Sim {
     setPlace(how.place)
     how.squad.forEach((c, i) => this.team.push(this.person(c, i ? (i % 2 ? 1.1 : -1.1) : 0, how.stop ? 1.4 + i * 0.4 : -1.5 + i * 0.4, 'team')))
     // Whoever has not been met yet comes first. Doc never comes first of all: nobody is hurt yet.
-    const order = LEADS.map(c => [this.r() + (this.seen.includes(c) ? 10 : 0) + (c === 'medic' && !how.stop ? 0.5 : 0), c] as const).sort((a, b) => a[0] - b[0]).map(q => q[1])
+    const order = LEADS.map(c => [this.who() + (this.seen.includes(c) ? 10 : 0) + (c === 'medic' && !how.stop ? 0.5 : 0), c] as const).sort((a, b) => a[0] - b[0]).map(q => q[1])
     this.queue = order
     // Any stop but the first begins as the last one ended: with the bus.
-    if (how.stop) { const dir = this.r() < 0.5 ? -1 : 1; this.bus = { x: 0, z: -2.3, dir, stopX: 0, state: 'leaving' } }
+    if (how.stop) {
+      const dir = this.who() < 0.5 ? -1 : 1
+      this.bus = { x: -dir * RIDE.len, z: -2.3, dir, stopX: 0, state: 'riding' }
+      this.ride = { t: 0, v: RIDE.speed, bump: 0, spawn: 0.5 }
+      this.load()
+      this.seat()
+    }
     const camp = how.camp
-    if (camp > 0) {
-      const side = this.r() < 0.5 ? -1 : 1
+    if (camp) {
+      const side = this.who() < 0.5 ? -1 : 1
       const spot = this.free(15 * side, 7.5, 1.4)
       this.camp = spot
-      for (let i = 0; i < Math.min(3, camp); i++) this.addZed('turned', spot.x + (i - 1) * 1.4, spot.z + 1.2)
+      for (let i = 0; i < Math.min(2, camp.n - 1); i++) this.addZed('turned', spot.x + (i * 2 - 1) * 1.5, spot.z + 1.2)
+      const last = this.addZed('turned', spot.x, spot.z + 1.9)
+      last.named = 'waits'
+      last.cls = camp.lead
+      last.hp = last.max = 15 * 1.7 ** this.stop
+      this.rested = false
       for (let i = 0; i < 6; i++) this.drop('cell', spot.x + (this.r() - 0.5) * 2.4, spot.z + (this.r() - 0.5) * 2.4)
       this.drop('med', spot.x, spot.z)
     }
@@ -174,13 +220,18 @@ export class Sim {
   get leader(): Person { return this.team[0] ?? this.fallen[this.fallen.length - 1]! }
   get score(): number { return this.points + this.chain.pot + Math.floor(this.t) }
   /** What the next stop begins with: everyone on the bus is safe, and up to three of them get off again. */
-  onward(place: Place, camp = 0): Trip {
+  onward(place: Place, camp: Camp | null = null): Trip {
     const cards = (c: Cls) => PERKS_OF(c, this.taken), [lead, ...rest] = this.team.map(p => p.cls)
     const squad = [lead ?? 'pistol', ...rest.map((c, i) => [cards(c) - i * 0.01, c] as const).sort((a, b) => b[0] - a[0]).map(q => q[1])].slice(0, RULES.stay)
-    return { stop: this.stop + 1, place, squad, seen: this.seen, taken: { ...this.taken }, level: this.from + this.level, points: this.score, camp }
+    return { stop: this.stop + 1, place, squad, seen: this.seen, taken: { ...this.taken }, level: this.from + this.level, points: this.score, camp, seed: this.daily === null ? null : (Math.imul(this.daily, 48271) + 9) >>> 0 }
   }
 
   private has(id: PerkId): number { return this.taken[id] ?? 0 }
+  /** A card for two, or for one place: taken, and everything it needs is here. */
+  on(id: PerkId): boolean {
+    const p = PERK[id], here = (c?: Cls) => !c || this.team.some(q => q.cls === c)
+    return this.has(id) > 0 && here(p.cls) && here(p.mate) && (!p.place || p.place === this.place)
+  }
   get life(): number { return RULES.hp + this.has('life') }
   get speed(): number { return RULES.speed * (1 + this.has('legs') * 0.12) }
 
@@ -202,12 +253,14 @@ export class Sim {
     g.rate *= (1 + h('rate') * 0.2) * (cls === 'smg' ? 1 + h('belt') * 0.4 : 1)
     g.range *= 1 + h('range') * 0.2
     g.dmg *= (1 + (this.from + this.level) * 0.06) * (1 + h('hard') * 0.2)
+    if ((cls === 'pistol' || cls === 'smg') && this.on('cross')) g.pierce++
+    if ((cls === 'shotgun' || cls === 'smg') && this.on('cover')) g.rate *= 1.4
     if (cls === 'pistol') { g.dmg *= 1 + h('hollow') * 0.6; g.pellets += h('both') }
     if (cls === 'shotgun') { g.pellets += h('shells') * 3; g.dmg *= 1 + h('slam') * 0.3; g.kick *= 1 + h('slam') }
-    if (cls === 'rifle') { g.pierce += h('through') * 2; g.dmg *= 1 + h('through') * 0.25 }
+    if (cls === 'rifle') { g.pierce += h('through') * 2; g.dmg *= 1 + h('through') * 0.25; if (this.on('thinair')) { g.range *= 1.4; g.pierce++ } }
     if (cls === 'launcher') { g.blast! *= 1 + h('bang') * 0.3; g.dmg *= 1 + h('bang') * 0.15; g.pellets += h('tube') }
     if (cls === 'flamer') { g.range *= 1 + h('jet') * 0.3; g.burn! *= 1 + h('tar') }
-    if (cls === 'crossbow') { g.pellets += h('bolts'); g.dmg *= 1 + h('barbs') * 0.4; g.pin! *= 1 + h('barbs') * 0.5 }
+    if (cls === 'crossbow') { g.pellets += h('bolts'); g.dmg *= 1 + h('barbs') * 0.4; g.pin! *= 1 + h('barbs') * 0.5; if (this.on('firebolt')) g.burn = 2.4 * (1 + h('tar')) }
     if (cls === 'coil') { g.pierce += h('jump') * 2; g.dmg *= 1 + h('volts') * 0.4 }
     if (cls === 'fists') { g.dmg *= 1 + h('iron') * 0.5; g.range *= 1 + h('cape') * 0.35; g.kick *= 1 + h('cape') * 0.5; g.wide! += h('cape') * 0.6 }
     return g
@@ -232,7 +285,7 @@ export class Sim {
     const zed: Zed = {
       id: this.next++, kind, x, z, vx: 0, vz: 0, face: this.r() * 6.28, hp: s.hp * grow, max: s.hp * grow,
       wind: 0, rest: 0, dodge: 0, side: this.r() < 0.5 ? -1 : 1, hurt: 0, spill: 0, from,
-      burn: 0, pin: 0, dash: 0, again: 3, dx: 0, dz: 0,
+      burn: 0, pin: 0, dash: 0, again: 3, dx: 0, dz: 0, named: null, cls: null, spot: 0, lit: false,
     }
     this.zeds.push(zed)
     this.events.push({ type: 'spawn', id: zed.id, kind })
@@ -245,9 +298,10 @@ export class Sim {
 
   step(dt: number, input: Input): void {
     if (this.over !== 'no' || this.offer) return
+    if (this.ride) { this.drive(dt, input); return }
     if (this.team.length && this.cells >= this.need(this.level)) {
       this.level++
-      this.offer = deal(this.r, this.team.map(p => p.cls), this.taken)
+      this.offer = deal(this.deck, this.team.map(p => p.cls), this.taken, this.place)
       this.events.push({ type: 'level', level: this.level })
       return
     }
@@ -259,6 +313,7 @@ export class Sim {
     this.moveFallen(dt)
     this.collect(dt)
     this.air(dt)
+    this.storm(dt)
     if (this.chain.n && (this.chain.t -= dt) <= 0) this.bank(false)
     this.strays(dt)
     this.spawn(dt)
@@ -303,6 +358,9 @@ export class Sim {
           const dx = p.x - z.x, dz = p.z - z.z, q = Math.hypot(dx, dz) || 1, safe = ZED[z.kind].r + 1.25
           if (q < safe) { tx += dx / q * (safe - q) * 1.6; tz += dz / q * (safe - q) * 1.6 }
         }
+        // They get out of the way by themselves, to the side their driver chose.
+        const flee = this.peril && (this.peril.blast || !inLane(this.peril, L.x, L.z, 0.2)) ? wayOut(this.peril, p.x, p.z, 0.6) : null
+        if (flee) { const [, s] = along(this.peril!, p.x, p.z), [, q] = along(this.peril!, L.x, L.z), to = this.peril!.blast ? 1 : Math.sign(q - s) * Math.sign(flee.x * this.peril!.dz - flee.z * this.peril!.dx) || 1; tx = flee.x * to * this.speed * 1.25; tz = flee.z * to * this.speed * 1.25 }
         const w = this.wade(p)
         tx *= w; tz *= w
         const e = 1 - Math.exp(-dt * 10 * this.slip(p))
@@ -359,7 +417,7 @@ export class Sim {
       const g = this.gun(p.cls)
       p.cool -= dt * (g.way === 'fist' ? 1 : pace)
       p.aim = Math.max(0, p.aim - dt)
-      const best = this.near(p, g.range, z => !blocked(p.x, p.z, z.x, z.z))
+      const best = this.near(p, g.range, z => z.named !== 'waits' && (!!this.ride || !blocked(p.x, p.z, z.x, z.z)))
       if (best) {
         p.face = Math.atan2(best.x - p.x, best.z - p.z)
         p.aim = 0.5
@@ -371,7 +429,7 @@ export class Sim {
         p.healT -= dt
         if (p.healT <= 0) {
           const hurt = this.team.filter(q => q.hp < this.life).sort((a, b) => a.hp - b.hp)[0]
-          if (hurt) { hurt.hp = Math.min(this.life, hurt.hp + 1); this.events.push({ type: 'heal', id: hurt.id }); p.healT = 9 / 2 ** this.has('hands') } else p.healT = 1
+          if (hurt) { hurt.hp = Math.min(this.life, hurt.hp + 1); this.events.push({ type: 'heal', id: hurt.id }); p.healT = 9 / 2 ** this.has('hands'); if (this.on('asnew')) this.shove(hurt, 3.4) } else p.healT = 1
         }
       }
     }
@@ -384,18 +442,21 @@ export class Sim {
       for (let i = 0; i < g.pellets; i++) {
         const dur = 0.34 + Math.hypot(target.x - p.x, target.z - p.z) * 0.045 + i * 0.16, far = i * 1.3, a = this.r() * 6.28
         const tx = target.x + target.vx * dur * 0.8 + Math.cos(a) * far, tz = target.z + target.vz * dur * 0.8 + Math.sin(a) * far
-        this.shells.push({ x: tx, z: tz, t: dur, dmg: g.dmg, blast: g.blast!, kick: g.kick })
+        this.shells.push({ x: tx, z: tz, t: dur, dmg: g.dmg, blast: g.blast!, kick: g.kick, burn: this.on('oven') ? 2.2 * (1 + this.has('tar')) : 0, pin: this.on('shock') ? 1.4 : 0 })
         this.events.push({ type: 'lob', id: p.id, tx, tz, dur })
       }
       return
     }
     if (g.way === 'arc') {
       const pts: [number, number][] = [[p.x, p.z]], hit: Zed[] = []
+      const sea = this.on('wetfeet')
       let z: Zed | null = target
-      while (z && hit.length < g.pierce) {
+      while (z && hit.length < g.pierce + (sea ? 4 : 0)) {
+        const wet = sea && depth(z.x, z.z) > 0
+        if (hit.length >= g.pierce && !wet) break
         pts.push([z.x, z.z])
         hit.push(z)
-        z = this.near(z, 3.1, o => !hit.includes(o))
+        z = this.near(z, wet ? 7 : 3.1, o => !hit.includes(o) && (hit.length < g.pierce || depth(o.x, o.z) > 0))
       }
       this.events.push({ type: 'arc', id: p.id, pts })
       hit.forEach((o, i) => { const [ax, az] = pts[i]!, d = Math.hypot(o.x - ax, o.z - az) || 1; if (!isBoss(o.kind)) { o.pin = Math.max(o.pin, g.pin!); o.wind = 0 } this.hurt(o, g.dmg * 0.88 ** i, (o.x - ax) / d, (o.z - az) / d, g.kick) })
@@ -409,6 +470,11 @@ export class Sim {
         if (g.burn) z.burn = Math.max(z.burn, g.burn)
         hits++
         this.hurt(z, g.dmg, dx / d, dz / d, g.kick)
+        if (hits === 1 && g.way === 'fist' && this.on('livewire')) {
+          const pts: [number, number][] = [[z.x, z.z]], had = [z]
+          for (let o = this.near(z, 4, q => !had.includes(q)); o && had.length < 3; o = this.near(o, 4, q => !had.includes(q))) { pts.push([o.x, o.z]); had.push(o); if (!isBoss(o.kind)) o.pin = Math.max(o.pin, 0.3); this.hurt(o, g.dmg * 0.5, 0, 0, 0) }
+          if (pts.length > 1) this.events.push({ type: 'arc', id: p.id, pts })
+        }
       }
       this.events.push(g.way === 'flame' ? { type: 'flame', id: p.id, face: base, range: g.range } : { type: 'punch', id: p.id, hits })
       return
@@ -427,7 +493,7 @@ export class Sim {
         .slice(0, g.pierce)
       const end = hits.length === g.pierce || (hits.length && g.pierce === 1) ? hits[hits.length - 1]!.along : g.range + 1
       this.events.push({ type: 'shot', id: p.id, cls: p.cls, x: p.x, z: p.z, tx: p.x + dx * end, tz: p.z + dz * end, hit: hits.length > 0 })
-      for (const h of hits) { if (g.pin && !isBoss(h.z.kind)) h.z.pin = Math.max(h.z.pin, g.pin * (MASS[h.z.kind] ? 0.4 : 1)); this.hurt(h.z, g.dmg, dx, dz, g.kick) }
+      for (const h of hits) { if (g.pin && !isBoss(h.z.kind)) h.z.pin = Math.max(h.z.pin, g.pin * (MASS[h.z.kind] ? 0.4 : 1)); if (g.burn) h.z.burn = Math.max(h.z.burn, g.burn); const seen = p.cls === 'rifle' && h.z.spot > 0; if (p.cls === 'pistol' && this.on('spot')) h.z.spot = 3; this.hurt(h.z, g.dmg * (seen ? 2 : 1), dx, dz, g.kick) }
     }
   }
 
@@ -439,7 +505,10 @@ export class Sim {
       this.events.push({ type: 'blast', x: s.x, z: s.z, r: s.blast })
       for (const o of [...this.zeds]) {
         const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz) || 0.01, gap = d - ZED[o.kind].r
-        if (gap < s.blast) this.hurt(o, s.dmg * (gap < s.blast * 0.5 ? 1 : 0.6), dx / d, dz / d, s.kick)
+        if (gap >= s.blast) continue
+        if (s.burn) o.burn = Math.max(o.burn, s.burn)
+        if (s.pin && !isBoss(o.kind)) o.pin = Math.max(o.pin, s.pin)
+        this.hurt(o, s.dmg * (gap < s.blast * 0.5 ? 1 : 0.6), dx / d, dz / d, s.kick)
       }
     }
     this.shells = this.shells.filter(s => s.t > 0)
@@ -459,7 +528,7 @@ export class Sim {
     if (!L) return
     if (!this.dropped && this.t > RULES.supplyAt) {
       this.dropped = true
-      const a = this.r() * Math.PI * 2, s = this.free(L.x + Math.cos(a) * 13, L.z + Math.sin(a) * 13, 1)
+      const a = this.sky() * Math.PI * 2, s = this.free(L.x + Math.cos(a) * 13, L.z + Math.sin(a) * 13, 1)
       this.supply = { ...s, t: 0 }
       this.events.push({ type: 'supply', ...s })
     }
@@ -469,9 +538,46 @@ export class Sim {
     if (s.t > 1 && !this.offer && this.team.some(p => Math.hypot(p.x - s.x, p.z - s.z) < 1.35)) {
       this.supply = null
       this.points += 40
-      this.offer = deal(this.r, this.team.map(p => p.cls), this.taken)
+      this.offer = deal(this.deck, this.team.map(p => p.cls), this.taken, this.place)
       this.events.push({ type: 'opened' })
     } else if (s.t > 45) this.supply = null
+  }
+
+  /** Once a stop, the place itself turns on everybody. The dead do not look where they are going, and that is worth points. */
+  private storm(dt: number): void {
+    const L = this.team[0]
+    if (!L) return
+    if (!this.peril) {
+      if (this.t < RULES.perilAt) return
+      this.peril = brew(this.place, L, this.sky)
+      this.events.push({ type: 'peril', peril: this.peril })
+    }
+    const p = this.peril
+    if (p.done && p.t > p.warn + 14) return
+    p.t += dt
+    if (p.done || p.t < p.warn) return
+    const f = front(p), deep = p.kind === 'truck' ? 5.5 : 3
+    const caught = (q: { id: number; x: number; z: number }, r: number) => { const [a, s] = along(p, q.x, q.z); return a < f + r && a > f - deep && p.lanes.some(l => Math.abs(s - l) < p.half + r * 0.6) }
+    for (const z of [...this.zeds]) if (!p.hit.has(z.id) && z.named !== 'waits' && caught(z, ZED[z.kind].r)) { p.hit.add(z.id); this.events.push({ type: 'swept', id: z.id, x: z.x, z: z.z }); this.hurt(z, 45, p.dx, p.dz, 14) }
+    for (const q of [...this.team]) if (caught(q, 0.3)) {
+      if (!p.hit.has(q.id)) { p.hit.add(q.id); this.events.push({ type: 'swept', id: q.id, x: q.x, z: q.z }); this.bite(q, 1) }
+      if (p.drag) { q.x += p.dx * p.speed * p.drag * dt; q.z += p.dz * p.speed * p.drag * dt }
+    }
+    if (f < p.to) return
+    p.done = true
+    if (!p.blast) return
+    const x = p.x + p.dx * p.to, z = p.z + p.dz * p.to
+    this.events.push({ type: 'crash', x, z, r: p.blast })
+    for (const o of [...this.zeds]) { const dx = o.x - x, dz = o.z - z, d = Math.hypot(dx, dz) || 0.01; if (o.named !== 'waits' && d < p.blast + 3 + ZED[o.kind].r) { o.burn = Math.max(o.burn, 3); if (d < p.blast + 1.4 + ZED[o.kind].r) this.hurt(o, 45, dx / d, dz / d, 12) } }
+    for (const q of [...this.team]) if (Math.hypot(q.x - x, q.z - z) < p.blast) this.bite(q, 1)
+  }
+
+  private shove(at: { x: number; z: number; id: number }, r: number): void {
+    this.events.push({ type: 'shove', id: at.id, r })
+    for (const o of this.zeds) {
+      const dx = o.x - at.x, dz = o.z - at.z, d = Math.hypot(dx, dz) || 0.01
+      if (d < r + ZED[o.kind].r) { const k = 11 * (MASS[o.kind] ?? 1); o.vx += dx / d * k; o.vz += dz / d * k; if (!isBoss(o.kind)) o.wind = 0 }
+    }
   }
 
   private hurt(z: Zed, dmg: number, dx: number, dz: number, kick: number): void {
@@ -479,12 +585,13 @@ export class Sim {
     const s = ZED[z.kind]
     z.hp -= dmg
     z.hurt = 0.12
+    if (z.named === 'waits') z.named = 'up'
     const mass = MASS[z.kind] ?? 1
     z.vx += dx * kick * mass
     z.vz += dz * kick * mass
     if (mass === 1 && kick > 1.5) z.wind = 0
     this.events.push({ type: 'hit', id: z.id, x: z.x, z: z.z, dx, dz, power: dmg })
-    if (isBoss(z.kind)) {
+    if (isBoss(z.kind) && !this.ride) {
       z.spill += dmg
       if (z.spill > 17 && this.zeds.length < 17) { z.spill = 0; for (let i = 0; i < 2; i++) this.addZed('crawler', z.x + (this.r() - 0.5) * 3, z.z + (this.r() - 0.5) * 3) }
     }
@@ -495,7 +602,9 @@ export class Sim {
     this.chain.t = RULES.chain * (1 + this.has('streak') * 0.4)
     this.best = Math.max(this.best, this.chain.n)
     this.events.push({ type: 'kill', id: z.id, kind: z.kind, x: z.x, z: z.z, dx, dz })
-    for (let i = 0; i < s.cells; i++) this.drop('cell', z.x + (this.r() - 0.5) * (0.4 + s.r * 1.6), z.z + (this.r() - 0.5) * (0.4 + s.r * 1.6))
+    if (this.ride) { this.cells += s.cells; this.points += s.cells * 2; return } // nobody gets off to pick them up
+    if (z.named) { this.rested = true; this.points += RULES.rest; this.events.push({ type: 'rest', x: z.x, z: z.z, gain: RULES.rest }) }
+    for (let i = 0; i < s.cells + (z.named ? 5 : 0); i++) this.drop('cell', z.x + (this.r() - 0.5) * (0.4 + s.r * 1.6), z.z + (this.r() - 0.5) * (0.4 + s.r * 1.6))
     if (isBoss(z.kind) || (z.kind !== 'crawler' && this.r() < 0.05)) this.drop('med', z.x, z.z)
     if (z.kind === 'bloat' || z.kind === 'diver') this.boom(z.x, z.z) // gas, or the tank on his back
   }
@@ -538,17 +647,20 @@ export class Sim {
 
   private moveZeds(dt: number): void {
     const prey = [...this.team, ...this.lost]
+    // The truck comes with its horn stuck, and they have always gone after noise.
+    const q = this.peril, horn = q && q.blast && !q.done ? { x: q.x + q.dx * q.to, z: q.z + q.dz * q.to } : null
     for (const z of this.zeds) {
       const s = ZED[z.kind]
       z.hurt = Math.max(0, z.hurt - dt)
       z.rest = Math.max(0, z.rest - dt)
       z.dodge = Math.max(0, z.dodge - dt)
       z.pin = Math.max(0, z.pin - dt)
-      if (z.burn > 0) {
-        const was = Math.ceil(z.burn * 3)
-        z.burn = Math.max(0, z.burn - dt)
-        if (Math.ceil(z.burn * 3) < was) this.hurt(z, 0.24 * (1 + this.has('hard') * 0.2) * (1 + (this.from + this.level) * 0.06), 0, 0, 0)
-        if (z.hp <= 0) continue
+      z.spot = Math.max(0, z.spot - dt)
+      if (this.scorch(z, dt)) continue
+      if (z.named === 'waits') {
+        // Still where they fell, back turned, until somebody comes close.
+        if (this.t > 34 || prey.some(p => p.state === 'team' && Math.hypot(p.x - z.x, p.z - z.z) < 7)) { z.named = 'up'; this.events.push({ type: 'wake', id: z.id }) }
+        continue
       }
       if (z.dash > 0) { this.charge(z, dt, prey); continue }
       let best: Person | null = null, bd = 1e9
@@ -589,6 +701,10 @@ export class Sim {
         } else if (d < near && z.rest <= 0) {
           z.wind = s.windup
           this.events.push({ type: 'swing', id: z.id, kind: z.kind })
+        } else if (horn && !isBoss(z.kind) && !z.named && d > near + 0.6 && Math.hypot(horn.x - z.x, horn.z - z.z) < 20) {
+          const hx = horn.x - z.x, hz = horn.z - z.z, h = Math.hypot(hx, hz) || 1, sp = h > 1.4 ? Math.max(3.4, s.speed * this.haste * 1.5) : 0
+          wx = hx / h * sp; wz = hz / h * sp
+          z.face += angle(Math.atan2(hx, hz) - z.face) * (1 - Math.exp(-dt * 9))
         } else if (d > near * 0.8) {
           const sp = s.speed * this.haste * (z.rest > 0 ? 0.35 : 1)
           wx = dx / d * sp; wz = dz / d * sp
@@ -612,6 +728,18 @@ export class Sim {
       if (this.bus) this.slideBus(z, s.r, this.bus)
     }
     this.zeds = this.zeds.filter(z => z.hp > 0)
+  }
+
+  /** Fire, one bite of it at a time. True when it was the last one. */
+  private scorch(z: Zed, dt: number): boolean {
+    if (z.burn <= 0) return false
+    const was = Math.ceil(z.burn * 3)
+    z.burn = Math.max(0, z.burn - dt)
+    if (Math.ceil(z.burn * 3) < was) {
+      if (this.on('drygrass')) for (const o of this.zeds) if (!o.lit && o.burn <= 0 && Math.hypot(o.x - z.x, o.z - z.z) < 1.7 + ZED[o.kind].r) { o.lit = true; o.burn = 1.6 }
+      this.hurt(z, 0.24 * (1 + this.has('hard') * 0.2) * (1 + (this.from + this.level) * 0.06), 0, 0, 0)
+    }
+    return z.hp <= 0
   }
 
   /** Further down the road they are quicker, too. */
@@ -679,8 +807,8 @@ export class Sim {
     if (!L) return
     this.lostT -= dt
     if (this.lostT <= 0 && !this.lost.length && this.team.length < RULES.teamMax && this.t < RULES.busLeaves - 12) {
-      const a = this.joined === 0 ? (this.r() < 0.5 ? 0.35 : Math.PI - 0.35) : this.r() * Math.PI * 2
-      const d = this.joined === 0 ? 10 : 14 + this.r() * 5
+      const a = this.joined === 0 ? (this.who() < 0.5 ? 0.35 : Math.PI - 0.35) : this.who() * Math.PI * 2
+      const d = this.joined === 0 ? 10 : 14 + this.who() * 5
       const s = this.free(L.x + Math.cos(a) * d, L.z + Math.sin(a) * d, 0.8)
       const at = this.queue.findIndex(c => !this.team.some(p => p.cls === c)), cls = this.queue.splice(Math.max(0, at), 1)[0]!
       this.queue.push(cls)
@@ -716,7 +844,7 @@ export class Sim {
     if (!this.lost.length && this.lostT < -1) this.lostT = 6
   }
 
-  private common(): ZKind { const b = STOP[this.place].base; return b[Math.floor(this.r() * b.length)]! }
+  private common(): ZKind { const b = STOP[this.place].base; return b[Math.floor(this.crowd() * b.length)]! }
 
   /** Few at first, never dozens. The crowd grows by one body every ten seconds or so. */
   private spawn(dt: number): void {
@@ -728,16 +856,89 @@ export class Sim {
     if (t > (this.bosses ? 128 : 82) - Math.min(20, this.stop * 6) && this.bosses < 2) { this.bosses++; this.put(here.boss, L, 15) }
     if (this.spawnT > 0 || this.zeds.length >= want) return
     this.spawnT = t > RULES.busLeaves ? 0.15 : Math.max(0.3, 2.3 - late * 0.02)
-    const roll = this.r()
+    const roll = this.crowd()
     const line = here.crowd.find(c => late > c.from && roll < c.share && this.zeds.filter(z => z.kind === c.kind).length < (c.cap?.(late) ?? 99))
-    this.put(line?.kind ?? this.common(), L, t < 3 ? 8 : 13 + this.r() * 2.5)
+    this.put(line?.kind ?? this.common(), L, t < 3 ? 8 : 13 + this.crowd() * 2.5)
   }
 
   private put(kind: ZKind, L: Person, d: number): void {
     // Mostly ahead of where the squad is heading, so running in a line is not a plan.
-    const a = this.heading + (this.r() + this.r() - 1) * Math.PI * 1.15
+    const a = this.heading + (this.crowd() + this.crowd() - 1) * Math.PI * 1.15
     const s = this.free(L.x + Math.sin(a) * d, L.z + Math.cos(a) * d, ZED[kind].r + 0.1)
     this.addZed(kind, s.x, s.z)
+  }
+
+  // ---------- between two stops ----------
+
+  /** Canisters along the way in, in the lane where the wrecks are. */
+  private load(): void {
+    for (let i = 0, x = -RIDE.len + 34; x < -34; i++, x += 17 + this.who() * 6) {
+      const z = i % 2 ? -2.2 : 1.7
+      for (let k = 0; k < 4; k++) if (isFree(-x * -this.bus!.dir + 0, z, 0.4)) this.drop('cell', x * this.bus!.dir + k * 1.5 * this.bus!.dir, z)
+    }
+  }
+  /** Everyone in their place on the roof. */
+  private seat(): void {
+    const b = this.bus!
+    this.team.forEach((p, i) => { const [x, z] = ROOF[i]!; p.x = b.x + x * b.dir; p.z = b.z + z; p.vx = p.vz = 0 })
+  }
+
+  private drive(dt: number, input: Input): void {
+    const b = this.bus!, q = this.ride!, left = Math.abs(b.x)
+    q.t += dt
+    q.bump = Math.max(0, q.bump - dt)
+    const want = Math.min(RIDE.speed, 1.4 + left * 1.05) * (q.bump > 0 ? 0.55 : 1)
+    q.v += (want - q.v) * (1 - Math.exp(-dt * (want < q.v ? 7 : 1.7)))
+    b.x += b.dir * q.v * dt
+    // Yours to steer, until it has to stop where the stop is.
+    const pull = left < 24 ? (-2.3 - b.z) * 3 : input.z * 6.2
+    b.z = Math.max(-RIDE.side, Math.min(RIDE.side, b.z + pull * dt))
+    for (const k of [RIDE.nose, 2.5, 0, -2.5]) for (const c of solidsNear(b.x + b.dir * k, b.z)) {
+      const gap = c.r + RIDE.half - Math.abs(c.z - b.z)
+      if (Math.abs(c.x - b.x - b.dir * k) > c.r + 0.7 || gap <= 0 || Math.abs(c.z) > 4.4) continue
+      b.z -= Math.sign(c.z - b.z || 1) * Math.min(gap, 11 * dt)
+      if (q.bump <= 0) { q.bump = 0.9; this.events.push({ type: 'bump', x: c.x, z: c.z }); if (this.chain.n) this.bank(true) }
+    }
+    this.seat()
+    for (const p of this.team) p.t += dt
+    this.shoot(dt)
+    this.fly(dt)
+    // They come up the road to meet it.
+    q.spawn -= dt
+    if (q.spawn <= 0 && left > 46 && this.zeds.length < 18) {
+      q.spawn = 0.34 + this.crowd() * 0.3
+      const n = this.crowd() < 0.3 ? 3 : 1, z = (this.crowd() - 0.5) * 6.4, x = b.x + b.dir * (27 + this.crowd() * 5)
+      for (let i = 0; i < n; i++) { const s = this.free(x + i * 1.1 * b.dir, Math.max(-3.8, Math.min(3.8, z + (i % 2 ? 1 : -0.4) * i * 0.7)), 0.4); this.addZed(this.crowd() < 0.3 ? 'crawler' : this.common(), s.x, s.z) }
+    }
+    for (const z of [...this.zeds]) {
+      z.hurt = Math.max(0, z.hurt - dt); z.pin = Math.max(0, z.pin - dt); z.spot = Math.max(0, z.spot - dt)
+      if (z.named || this.scorch(z, dt)) continue
+      const dx = b.x + b.dir * 3 - z.x, dz = b.z - z.z, d = Math.hypot(dx, dz) || 1, s = z.pin > 0 ? 0 : ZED[z.kind].speed * 0.9, e = 1 - Math.exp(-dt * 6)
+      z.face += angle(Math.atan2(dx, dz) - z.face) * (1 - Math.exp(-dt * 7))
+      z.vx += (dx / d * s - z.vx) * e; z.vz += (dz / d * s - z.vz) * e
+      z.x += z.vx * dt; z.z += z.vz * dt
+      const r = ZED[z.kind].r
+      if (Math.abs(z.x - b.x) < RIDE.nose + r && Math.abs(z.z - b.z) < RIDE.half + r) this.hurt(z, 99 * 1.7 ** this.stop, b.dir * 0.8, Math.sign(z.z - b.z || 1) * 0.6, 9)
+    }
+    this.zeds = this.zeds.filter(z => z.hp > 0 && (!!z.named || (z.x - b.x) * b.dir > -19))
+    const wide = RIDE.half + 0.7 + this.has('magnet') * 0.8
+    this.items = this.items.filter(i => {
+      i.t = 0 // they keep until you get there
+      if (i.kind !== 'cell' || Math.abs(i.x - b.x) > RIDE.nose || Math.abs(i.z - b.z) > wide) return true
+      this.cells++
+      this.points += 2
+      this.events.push({ type: 'item', kind: 'cell' })
+      return false
+    })
+    if (this.chain.n && (this.chain.t -= dt) <= 0) this.bank(false)
+    if (left > 0.35 && (b.x * b.dir < 0)) return
+    // Doors open.
+    this.ride = null
+    b.state = 'leaving'
+    this.team.forEach((p, i) => { p.x = b.x + (i ? (i % 2 ? 1.3 : -1.3) * Math.ceil(i / 2) : 0); p.z = b.z + 3.4 + (i % 3) * 0.4; p.safe = 1.6 })
+    this.heading = 0
+    this.items = this.items.filter(i => Math.abs(i.x) < 24)
+    this.events.push({ type: 'arrive' })
   }
 
   // ---------- the bus ----------
@@ -746,7 +947,7 @@ export class Sim {
     const L = this.team[0]
     if (!L) return
     if (!this.bus && this.t > RULES.busAt) {
-      const dir = this.r() < 0.5 ? -1 : 1, stopX = L.x + dir * RULES.busFar * 0.75
+      const dir = this.sky() < 0.5 ? -1 : 1, stopX = L.x + dir * RULES.busFar * 0.75
       const z = nearestRoad(L.z) - 2.3
       this.bus = { x: stopX + dir * 60, z, dir: -dir, stopX, state: 'coming' }
       this.events.push({ type: 'bus', state: 'coming' })
@@ -775,7 +976,7 @@ export class Sim {
   }
 }
 
-const PERKS_OF = (c: Cls, t: Taken): number => PERKS.reduce((n, p) => n + (p.cls === c ? t[p.id] ?? 0 : 0), 0)
+const PERKS_OF = (c: Cls, t: Taken): number => PERKS.reduce((n, p) => n + (p.cls === c || p.mate === c ? t[p.id] ?? 0 : 0), 0)
 
 export function angle(a: number): number {
   while (a > Math.PI) a -= Math.PI * 2
@@ -787,6 +988,14 @@ export function angle(a: number): number {
 export function pilot(s: Sim, skill: number, wobble: number): Input {
   const L = s.team[0]
   if (!L) return { x: 0, z: 0 }
+  if (s.ride) {
+    // At the wheel: into the crowd, and out of the way of the wrecks.
+    const b = s.bus!, on = (q: { x: number; z: number }, far: number) => { const d = (q.x - b.x) * b.dir; return d > 3 && d < far }
+    const ahead = [...s.zeds, ...s.items].filter(q => on(q, 22) && Math.abs(q.z) < 4)
+    let want = ahead.length ? ahead.reduce((a, q) => a + q.z, 0) / ahead.length : b.z
+    for (const k of [6, 11, 16]) for (const c of solidsNear(b.x + b.dir * k, 2.5)) if (Math.abs(c.z) < 4.4 && on(c, 8 + skill * 14)) want = Math.min(want, c.z - c.r - 1.9)
+    return { x: 0, z: Math.max(-1, Math.min(1, (want - b.z) * 0.9 + Math.sin(wobble * 1.3) * (1 - skill) * 0.7)) }
+  }
   let x = 0, z = 0
   let goal: { x: number; z: number } | null = null
   if (s.bus && s.bus.state === 'waiting') goal = { x: s.bus.x, z: s.bus.z }
@@ -806,6 +1015,8 @@ export function pilot(s: Sim, skill: number, wobble: number): Input {
       z += dz / (d + 0.3) * f - dx / (d + 0.3) * f * 0.45
     }
   }
+  const run = s.peril && s.peril.t > (1 - skill) * 1.3 ? wayOut(s.peril, L.x, L.z, 0.9) : null
+  if (run) { x = x * 0.3 + run.x * (1.2 + skill * 2.4); z = z * 0.3 + run.z * (1.2 + skill * 2.4) }
   eachSolid(L.x, L.z, c => {
     const dx = L.x - c.x, dz = L.z - c.z, d = Math.hypot(dx, dz) || 1
     if (d < c.r + 1.1) { x += dx / d * 0.8 + dz / d * 0.5; z += dz / d * 0.8 - dx / d * 0.5 }

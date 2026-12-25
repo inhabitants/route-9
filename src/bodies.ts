@@ -119,6 +119,29 @@ export class Body {
     if (kind === 'person') { l.tint.value.set(0, 1.08, 1.22); const g = CAST[cls].hold.gun; if (g) { this.held = gun(g); this.root.add(this.held) } }
   }
 
+  /** A licence plate on a string around the neck: that is how you know who it was. */
+  wear(text: string): void {
+    if (!this.rig) return
+    const c = document.createElement('canvas'), g = c.getContext('2d')!
+    c.width = 256; c.height = 118
+    g.fillStyle = '#173a63'; g.beginPath(); g.roundRect(0, 0, 256, 118, 18); g.fill()
+    g.fillStyle = '#efe9d6'; g.beginPath(); g.roundRect(9, 9, 238, 100, 12); g.fill()
+    g.fillStyle = '#173a63'; g.font = "800 72px 'Barlow Condensed',sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 64)
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = 4
+    // Find the front of this chest: a barrel for some, a board for others.
+    const p = model(CAST[this.cls].body).geo.getAttribute('position'), chest = this.rig.rest[0]!.clone().add(this.rig.rest[1]!), y = chest.y + 0.16
+    let z = 0.1
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.16 && Math.abs(p.getY(i) - y) < 0.12) z = Math.max(z, p.getZ(i))
+    this.plate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.23, 0.02), new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.25 }))
+    this.plate.position.set(0, y - chest.y, z + 0.05 - chest.z)
+    this.plate.rotation.x = -0.12
+    this.plate.castShadow = true
+    this.bones[1]!.add(this.plate)
+  }
+  private plate: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null = null
+
   private turn(i: number, x: number, y = 0, z = 0): void { this.bones[i]!.rotation.set(x, y, z) }
 
   /** Bend one arm so that its hand lands on a point (in the space of the body). `out` is where the elbow would rather be. */
@@ -261,6 +284,7 @@ export class Body {
 
   dispose(): void {
     this.mat.dispose()
+    if (this.plate) { this.plate.material.map?.dispose(); this.plate.material.dispose(); this.plate.geometry.dispose() }
     this.skeleton?.dispose()
     this.root.removeFromParent()
   }

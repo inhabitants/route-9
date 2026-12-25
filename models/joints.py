@@ -34,6 +34,7 @@ THING = {
  'pickup':   dict(size=4.7, tris=3400, tex=1024),
  'rv':       dict(size=(5.9, 5.6, 5.4), tris=3400, tex=1024),
  'bus':      dict(size=(9.4, 7.2, 7.0), turn=90, tris=5600, tex=1024),
+ 'tanker':   dict(size=5.9, turn=90, tris=7000, tex=1024, sharp=60),
  'pumps':    dict(size=(4.6, 2.75, 3.4), tris=2800, tex=768),
  'oak':      dict(size=4.6, at=(.0, 0, 0), tris=3400, tex=768, sharp=180),
  'cypress':  dict(size=(6.4, 5.2, 6.4), tris=1800, tex=512, sharp=180),

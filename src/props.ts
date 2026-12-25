@@ -16,7 +16,7 @@ const KIND: Partial<Record<ModelName, { max: number; rough?: number; metal?: num
 /** What stands where, so that a place can be ready before anyone sees it. */
 const EVERYWHERE: ModelName[] = ['bus', 'sedan', 'pickup', 'rv', 'barrel', 'crate', 'tires', 'cone', 'fence', 'billboard', 'rocks', 'bush', 'tent', 'medkit']
 export const THINGS: Record<Place, ModelName[]> = {
-  meadow: [...EVERYWHERE, 'oak', 'cypress', 'ruin', 'pumps', 'bones'],
+  meadow: [...EVERYWHERE, 'oak', 'cypress', 'ruin', 'pumps', 'bones', 'tanker'],
   shore: [...EVERYWHERE, 'palm', 'boat', 'shack', 'tower', 'parasol', 'driftwood', 'boards'],
   snow: [...EVERYWHERE, 'pine', 'snowrock', 'cabin', 'plow', 'sled', 'snowman', 'logs'],
 }
@@ -154,12 +154,15 @@ function single(name: ModelName, o: Parameters<typeof thingMaterial>[1], solid =
 }
 
 /** The team bus. The nine is on the roof because that is the side the camera sees. */
-export function busModel(): { root: THREE.Group; body: THREE.Mesh } {
+export function busModel(): { root: THREE.Group; body: THREE.Mesh; top: number } {
   const root = new THREE.Group(), body = single('bus', { rough: 0.45, metal: 0.1 }, false), top = model('bus').hi[1]
   const nine = new THREE.Mesh(new Build(9).nine(1.9, 0xf4f8fa, 0, top + 0.05, 0, { rx: -Math.PI / 2, glow: 0.35 }).geometry(), paintMaterial())
   root.add(body, nine)
-  return { root, body }
+  return { root, body, top }
 }
+
+/** A truck full of fuel, and nobody at the wheel. */
+export const tankerModel = (): THREE.Mesh => single('tanker', { rough: 0.5, metal: 0.1 })
 
 /** What falls from the sky once a stop. */
 export function supplyModel(): THREE.Group {

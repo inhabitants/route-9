@@ -110,3 +110,34 @@ Bots at the end of the day (24 runs each):
 - **Cost:** 6 to 9 ms a frame at 1280x720 in a busy scene, on an RTX 3070. The page is one file of 9.6 MB.
 
 **Not known yet:** how it runs on a real tablet or phone, and how hard the new stops feel to a person.
+
+## 25 December 2026: five ideas, and one that changed shape
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **What the person directing said:** of six ideas on the table they liked all, and were unsure about the controls of one: two players on the same tablet.
+- **What happened to that one:** two thumbs hide the screen, the camera has to back away, and nobody knows who is who. It became passing the tablet on. When whoever drives goes down, the game stops, shows who is next, and waits for the next touch. Someone who never lets go carries on after a second.
+- **The last player to fall** gets back up at that stop, in the same clothes, with the plate from the scoreboard around their neck.
+- **Disasters:** a truck, a wave, an avalanche. The first truck killed too many people and almost no dead: the squad walked back into its path. Now they wait for it to pass, and its stuck horn draws the dead to where it will crash.
+- **Two-person upgrades:** eight, plus three that belong to a place.
+- **The bus ride:** about twelve seconds on the roof between stops.
+- **Today's road:** the date sets the place, the driver, the map and who is out there. Upgrades depend on who you find, so they can differ.
+- **Models:** one more from Tripo, the fuel truck. 65 in all.
+
+| Player (40 runs each, first stop) | Median run | On the bus | People saved | Deaths per run |
+|---|---|---|---|---|
+| Stands still | 33 s | 0% | 0 | 5.0 |
+| Clumsy | 110 s | 85% | 2.7 | 6.5 |
+| Average | 109 s | 93% | 4.0 | 4.1 |
+| Good | 109 s | 98% | 4.1 | 5.8 |
+
+| Stop (average player, 40 runs each) | Median run | On the bus | People saved | Deaths per run |
+|---|---|---|---|---|
+| The Meadow | 108 s | 95% | 3.9 | 4.6 |
+| The Shore | 109 s | 90% | 4.1 | 4.9 |
+| The Pass | 109 s | 93% | 2.9 | 5.5 |
+
+- **Leaders:** any of the ten catches the bus in 92% to 100% of runs (24 runs each).
+- **Whole trips:** the clumsy player makes 73% to 85% of the buses at any stop, the average player 92% to 100% (40 trips). Later stops do not get harder for a player who is still alive.
+- **Cost:** 4 to 5 ms a frame at 1280x720, in the middle of each disaster and on the bus ride.
+
+**Not known yet:** how it runs on a real tablet or phone, how the new sounds sound to a person, and whether people do pass the tablet on.

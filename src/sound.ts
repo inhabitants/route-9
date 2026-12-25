@@ -1,5 +1,6 @@
 // Every sound is synthesised on the spot. Nothing to download, nothing to license.
 import type { Place } from './places'
+import type { PerilKind } from './peril'
 import { type Cls, isBoss, type ZKind } from './sim'
 
 const ROOTS: Record<Place, number[]> = { meadow: [41.2, 41.2, 49, 38.9], shore: [43.7, 43.7, 52, 58.3], snow: [36.7, 36.7, 43.7, 34.6] }
@@ -148,6 +149,44 @@ export class Sound {
     const up = 2 ** (Math.min(12, Math.floor(n / 5) * 2) / 12)
     ;[392, 494, 587, 784].forEach((f, i) => this.tone(t + i * 0.05, 0.35, 0.13, 'triangle', f * up, f * up, (i - 1.5) * 0.2, 0.5, 5200))
   }
+
+  /** A sound that holds, and then goes: `up` seconds to swell, `len` in all. */
+  private hold(t: number, len: number, up: number, vol: number, src: 'noise' | OscillatorType, from: number, to: number, cut = 1700): void {
+    const ac = this.ac!, g = ac.createGain(), f = ac.createBiquadFilter()
+    f.type = 'lowpass'
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(vol, t + up)
+    g.gain.setValueAtTime(vol, t + Math.max(up, len - 0.35))
+    g.gain.exponentialRampToValueAtTime(0.0006, t + len)
+    if (src === 'noise') {
+      const s = ac.createBufferSource()
+      s.buffer = this.noise; s.loop = true
+      f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + len)
+      s.connect(f); s.start(t); s.stop(t + len)
+    } else {
+      const o = ac.createOscillator()
+      o.type = src
+      f.frequency.value = cut
+      o.frequency.setValueAtTime(from, t); o.frequency.setValueAtTime(from, t + len * 0.7); o.frequency.exponentialRampToValueAtTime(to, t + len)
+      o.connect(f); o.start(t); o.stop(t + len)
+    }
+    f.connect(g).connect(this.out)
+    const w = ac.createGain(); w.gain.value = 0.5; g.connect(w).connect(this.wet)
+  }
+  /** You hear it well before it is there. `len`: seconds until it has gone by. */
+  peril(kind: PerilKind, len: number): void {
+    if (!this.ac) return
+    const t = this.ac.currentTime
+    if (kind === 'truck') { for (const f of [277, 349]) this.hold(t, len, len * 0.55, 0.13, 'sawtooth', f, f * 0.97); this.hold(t, len, len * 0.8, 0.34, 'sawtooth', 48, 62, 300); this.hold(t, len, len * 0.8, 0.3, 'noise', 160, 700) }
+    else if (kind === 'wave') { this.hold(t, len + 1, len * 0.7, 0.62, 'noise', 130, 2600); this.hold(t, len, len * 0.7, 0.4, 'sine', 38, 46, 200) }
+    else { this.hold(t, len + 0.6, len * 0.6, 0.85, 'noise', 70, 620); this.hold(t, len, len * 0.6, 0.5, 'triangle', 31, 43, 160); this.hiss(t, 0.5, 0.5, 'highpass', 900, 3200, 0, 1) }
+  }
+  /** The bus against a wreck. */
+  bump(): void { if (this.ac) { const t = this.ac.currentTime; this.hiss(t, 0.4, 0.7, 'lowpass', 3400, 120, 0, 0.5); this.tone(t, 0.3, 0.8, 'sine', 96, 34, 0, 0.3); for (const f of [523, 811]) this.tone(t + 0.02, 0.35, 0.08, 'square', f, f * 0.8, 0, 0.5, 3000) } }
+  /** Someone gets to rest. */
+  rest(): void { if (this.ac) { const t = this.ac.currentTime; [220, 277.2, 329.6, 440, 554.4].forEach((f, i) => this.tone(t + i * 0.13, 1.5, 0.14, 'sine', f, f, (i - 2) * 0.2, 0.9)) } }
+  /** Your turn. */
+  pass(): void { if (this.ac) { const t = this.ac.currentTime; [330, 440].forEach((f, i) => this.tone(t + i * 0.16, 0.5, 0.17, 'triangle', f, f, 0, 0.6, 3600)) } }
 
   hit(pan: number): void { if (this.ac) this.hiss(this.ac.currentTime, 0.07, 0.17, 'lowpass', 1100 + Math.random() * 500, 180, pan, 0) }
 

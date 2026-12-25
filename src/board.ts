@@ -1,12 +1,12 @@
 // Scores stay on this machine. The second monitor is the same file opened with ?board.
 import { type Place, PLACES, STOP } from './places'
-import type { Cls } from './sim'
+import { type Cls, LEADS } from './sim'
 
 /** One trip down the road. It is saved at every stop, so a trip is one line on the board however long it gets. */
 export interface Run { id: string; plate: string; score: number; saved: number; t: number; at: number; road: { place: Place; score: number; out: boolean }[]; lead: Cls; streak: number }
 export interface Best { plate: string; score: number; lead: Cls; at: number }
 interface Day { day: string; saved: number; kills: number; trips: number }
-const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', FACES = 'route9.faces', TURN = 'route9.turn'
+const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', FACES = 'route9.faces', TURN = 'route9.turn', DAILY = 'route9.today'
 const ROWS = 8
 const wire = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('route9')
 
@@ -33,13 +33,29 @@ export function save(run: Run, kills: number): { rank: number; record: boolean }
   wire?.postMessage({ type: 'run', id: run.id })
   return { rank: rank <= ROWS ? rank : 0, record: record && !!was }
 }
+const date = (): string => { const now = new Date(); return `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}` }
 function today(): Day {
-  const now = new Date(), day = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`, d = read<Day | null>(DAY, null)
+  const day = date(), d = read<Day | null>(DAY, null)
   return d?.day === day ? d : { day, saved: 0, kills: 0, trips: 0 }
 }
 
-/** Whoever fell leaves a camp at that stop. The next player there finds it. */
-export interface Camp { plate: string; n: number }
+/** The road of the day: the date decides where it starts, who drives and who is out there, so everyone gets the same one until midnight. */
+export interface Daily { day: string; seed: number; place: Place; lead: Cls }
+export function daily(): Daily {
+  const day = date(), n = Math.floor(Date.UTC(...(day.split('-').map((v, i) => Number(v) - (i === 1 ? 1 : 0)) as [number, number, number])) / 864e5)
+  return { day, seed: Math.imul(n, 0x9e3779b1) >>> 0, place: PLACES[n % PLACES.length]!, lead: LEADS[(n * 7 + 3) % LEADS.length]! }
+}
+/** Its own board, wiped every midnight. */
+export const topToday = (): Run[] => { const t = read<{ day: string; runs: Run[] } | null>(DAILY, null); return t?.day === date() ? t.runs : [] }
+export function saveToday(run: Run): number {
+  const list = [...topToday().filter(r => r.id !== run.id), run].sort((a, b) => b.score - a.score || a.at - b.at)
+  write(DAILY, { day: date(), runs: list.slice(0, ROWS) })
+  wire?.postMessage({ type: 'run', id: run.id })
+  return list.indexOf(run) + 1
+}
+
+/** Whoever fell leaves a camp at that stop, and does not leave it. The next player there finds both. */
+export interface Camp { plate: string; n: number; lead?: Cls }
 export const camp = (p: Place): Camp | null => read<Partial<Record<Place, Camp | null>>>(CAMP, {})[p] ?? null
 export const setCamp = (p: Place, c: Camp | null) => write(CAMP, { ...read(CAMP, {}), [p]: c })
 /** Whose turn it is: every new trip starts somewhere else, with someone else. */
@@ -72,6 +88,7 @@ export function showBoard(el: HTMLElement): void {
     el.innerHTML = `<h1>Route 9</h1>
       <ol class="rows">${rows.map((r, i) => `<li class="${r.id === fresh ? 'new' : ''}"><span>${i + 1}</span>${face(r.lead)}${plateHtml(r)}<em>${r.road.slice(-6).map(s => `<i class="${s.out ? '' : 'fell'}">${sign(s.place)}</i>`).join('')}</em><b>${num(r.score)}</b></li>`).join('') || '<li class="empty">The road is empty. Be the first.</li>'}</ol>
       <aside><h2>Best at each stop</h2>${PLACES.map(p => { const b = recs[p]; return `<div class="stop">${sign(p)}<p>${STOP[p].name}<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${b.plate}</small>` : ''}</div>` }).join('')}
+        ${(() => { const t = daily(), b = topToday()[0]; return `<div class="stop daily">${sign(t.place)}<p>Today's road<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${b.plate}</small>` : face(t.lead)}</div>` })()}
         <p class="day"><b>${num(d.saved)}</b> on the bus today<br><b>${num(d.kills)}</b> put down</p></aside>
       <p class="live"><span id="now">Waiting for the next driver</span><span><b>Sint</b>.fyi</span></p>`
   }

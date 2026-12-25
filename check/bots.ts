@@ -45,7 +45,7 @@ function line(name: string, rows: Row[]): void {
   )
 }
 const N = Array.from({ length: RUNS }, (_, i) => i)
-if (WHAT === 'player') line(WHICH, N.map(i => run(1000 + i * 77, SKILL[WHICH]!, trip(PLACES[i % 3], LEADS[i % LEADS.length], i % 3))))
+if (WHAT === 'player') line(WHICH, N.map(i => run(1000 + i * 77, SKILL[WHICH]!, trip(PLACES[i % 3], LEADS[i % LEADS.length], i % 3 ? { n: 1 + i % 3, lead: LEADS[(i * 3) % LEADS.length]! } : null))))
 if (WHAT === 'place') line(WHICH, N.map(i => run(1000 + i * 77, 0.5, trip(WHICH as Place, LEADS[i % LEADS.length]))))
 if (WHAT === 'lead') line(WHICH, N.map(i => run(1000 + i * 77, 0.5, trip(PLACES[i % 3], WHICH as Cls))))
 if (WHAT === 'trip') { // how far one squad gets, stop after stop

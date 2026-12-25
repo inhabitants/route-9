@@ -18,21 +18,25 @@ import { busModel, campModel, cellGeometry, medMesh, shadeMaterial, supplyModel,
 import { angle, isBoss, LEADS, pilot, RULES, Sim, streak, trip, type Cls, type Ev, type Input, type Trip, ZED, type Zed } from './sim'
 import { Sound } from './sound'
 import { Stage, VIEW } from './stage'
+import { Storm } from './storm'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const COUNT = ['Nobody', 'You', 'Two', 'Three', 'Four', 'All five']
 const STEP = 1 / 60
 /** Seconds the end of a stop waits for someone before the attract screen comes back. */
 const LINGER = 16
+/** When the driver falls, the road waits: a second for whoever keeps driving, longer for whoever hands it over. */
+const PASS = { keep: 1.1, wait: 8 }
 
-/** ?booth: one stop per person, for an event floor. ?stop=shore and ?lead=coil: always there, always them. */
-const ASK = new URLSearchParams(location.search), BOOTH = ASK.has('booth')
+/** ?booth: one stop per person, for an event floor. ?today: nothing but the road of the day. ?stop=shore and ?lead=coil: always there, always them. */
+const ASK = new URLSearchParams(location.search), BOOTH = ASK.has('booth'), TODAY = ASK.has('today')
 if (ASK.has('board')) board.showBoard($('board'))
 else void loadModels().then(play)
 
 function play(): void {
   const stage = new Stage($<HTMLCanvasElement>('view'))
   const fx = new Fx(stage.scene, stage.flashes)
+  const storm = new Storm(stage.scene, fx)
   const sound = new Sound()
   const props = paintMaterial()
 
@@ -59,9 +63,16 @@ function play(): void {
   const people = new Map<number, Body>(), zeds = new Map<number, Body>(), klass = new Map<number, Cls>(), rise = new Map<number, number>(), kick = new Map<number, number>(), swing = new Map<number, number>(), steps = new Map<number, { x: number; z: number; side: number }>(), jets = new Map<number, { range: number; t: number }>()
   let corpses: { body: Body; t: number; side: number; vx: number; vz: number }[] = []
   const told = new Set<string>()
+  /** The road of the day, instead of the next one in line. */
+  let daily = false
+  /** Whoever fell here before, if they are still around. */
+  let last: board.Camp | null = null
+  /** Someone else has the wheel: everything waits for them. */
+  let pass: { at: number; from: number; held: boolean } | null = null
 
   /** Whose turn it is, and where. The attract screen plays exactly the trip you are about to take. */
   function turn(): { place: Place; lead: Cls } {
+    if (daily) return board.daily()
     const n = board.turn(), place = ASK.get('stop') as Place, lead = ASK.get('lead') as Cls
     return { place: PLACES.includes(place) ? place : PLACES[n % PLACES.length]!, lead: LEADS.includes(lead) ? lead : LEADS[n % LEADS.length]! }
   }
@@ -71,12 +82,16 @@ function play(): void {
     for (const m of [people, zeds, klass, rise, kick, swing, steps, jets, told]) m.clear()
     corpses = []
     demo = asDemo
-    const camp = asDemo ? null : board.camp(how.place), here = STOP[how.place]
-    sim = new Sim(Math.floor(Math.random() * 1e9), { ...how, camp: camp?.n ?? 0 })
+    const here = STOP[how.place]
+    last = asDemo || how.seed !== null ? null : board.camp(how.place)
+    sim = new Sim(how.seed ?? Math.floor(Math.random() * 1e9), { ...how, camp: last ? { n: last.n, lead: last.lead ?? how.squad[0]! } : null })
     stage.go(how.place)
     stage.ready([...new Set<ModelName>([...THINGS[how.place], ...here.crowd.map(c => c.kind), ...here.base, here.boss].filter((k): k is Exclude<typeof k, 'walker' | 'crawler' | 'turned'> => k !== 'walker' && k !== 'crawler' && k !== 'turned'))])
     sound.place(how.place)
     fx.clear()
+    storm.clear()
+    pass = null
+    $('pass').hidden = true
     endAt = 0; acc = 0; stop = 0; slow = 0; busted = false; noteT = 0
     stage.flat = 0; stage.hurt = 0; stage.shake = 0
     stage.eye.set(sim.leader.x, 0.9, sim.leader.z)
@@ -87,32 +102,35 @@ function play(): void {
     $('note').className = ''
     $('chain').className = ''
     campMark.hidden = true
-    if (camp) campMark.textContent = `${camp.plate} fell here`
+    if (last) { campMark.textContent = `${last.plate} fell here`; tag.innerHTML = board.plateHtml({ plate: last.plate }, `was ${CAST[last.lead ?? how.squad[0]!].name}`) }
     slots()
   }
 
   function attract(): void {
-    const { place, lead } = turn()
+    daily = TODAY
+    const { place, lead } = turn(), road = board.daily(), mine = board.topToday()[0]
     enter(trip(place, lead), true)
+    $('daily').hidden = TODAY || BOOTH
+    $('daily').innerHTML = `${board.sign(road.place)}<span>Today's road<b>${mine ? `Beat ${mine.score.toLocaleString('en-US')}` : 'Be the first today'}</b></span><kbd>T</kbd>`
     $('who').innerHTML = `<img alt="" src="${cards.small[lead] ?? ''}"><span>${STOP[place].name}<b>You are ${CAST[lead].name}, ${CAST[lead].gun.toLowerCase()}</b></span>`
-    $('top3').innerHTML = board.top().slice(0, 3).map(r => `<li>${board.plateHtml(r)}</li>`).join('')
+    $('top3').innerHTML = (TODAY ? board.topToday() : board.top()).slice(0, 3).map(r => `<li>${board.plateHtml(r)}</li>`).join('')
   }
 
   /** A new trip. */
   function start(): void {
     const { place, lead } = turn()
-    board.nextTurn()
+    if (!daily) board.nextTurn()
     plate = board.newPlate()
     run = { id: `${Date.now()}`, plate, score: 0, saved: 0, t: 0, at: Date.now(), road: [], lead, streak: 0 }
-    enter(trip(place, lead), false)
-    say(STOP[place].name, 'They shoot on their own', 2.4)
+    enter(trip(place, lead, null, daily ? board.daily().seed : null), false)
+    say(daily ? `Today's road, ${STOP[place].name}` : STOP[place].name, daily ? 'The same for everyone, until midnight' : 'They shoot on their own', 2.4)
   }
 
   /** The bus stops again, somewhere else. */
   function ride(): void {
     const place = after(sim.place)
     enter(sim.onward(place), false)
-    say(STOP[place].name, STOP[place].line, 2.6)
+    say(`On the way to ${STOP[place].name.replace('The', 'the')}`, 'Steer the bus', 2.6)
     sound.horn()
   }
 
@@ -127,10 +145,14 @@ function play(): void {
 
   const hands = new Hands(stage.canvas, $('stick'), () => {
     sound.wake()
-    if (demo) start()
+    if (pass) { if (!pass.held && performance.now() / 1000 - pass.at > 0.35) go() }
+    else if (demo) start()
     else if (endAt && clock - endAt > 1.3) through(goesOn() ? ride : start)
   })
-  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle() })
+  /** Nothing to press but this: the same road as everyone else today. */
+  const today = () => { if (!demo || $('daily').hidden || blink) return; sound.wake(); daily = true; through(start) }
+  $('daily').addEventListener('click', today)
+  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle(); if (e.code === 'KeyT') today() })
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
@@ -145,6 +167,33 @@ function play(): void {
     const push = hands.pad && Math.abs(hands.x) > 0.5
     if ((push || hands.button) && !padHeld) { if (hands.button) cards.take(cards.choice); else cards.mark(cards.choice + Math.sign(hands.x)) }
     padHeld = push || hands.button
+  }
+
+  // ---------- the wheel changes hands ----------
+  function handOver(): void {
+    const L = sim.leader, c = CAST[L.cls]
+    hands.read()
+    const now = performance.now() / 1000
+    pass = { at: now, from: now, held: hands.x !== 0 || hands.y !== 0 }
+    $('pass').innerHTML = `<img alt="" src="${cards.face(L.cls)}"><p><small>${sim.team.length > 1 ? `${sim.team.length} of you left` : 'The last one left'}</small><b>You are ${c.name} now</b><span>Pass it on, or keep driving</span></p><i></i>`
+    $('pass').hidden = false
+    $('note').className = ''
+    noteT = 0
+    sound.pass()
+  }
+  function go(): void {
+    pass = null
+    $('pass').hidden = true
+    fx.ring(sim.leader.x, sim.leader.z, 0x4fb2ff, 3)
+  }
+  function waiting(): void {
+    const t = performance.now() / 1000 - pass!.from, still = hands.x !== 0 || hands.y !== 0
+    // Never let go: the same person is driving, and does not want to wait. Let go: it is being handed over.
+    if (pass!.held && !still) { pass!.held = false; pass!.at = performance.now() / 1000 }
+    else if (!pass!.held && still && performance.now() / 1000 - pass!.at > 0.35) { go(); return }
+    const all = pass!.held ? PASS.keep : PASS.wait
+    ;($('pass').lastElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, 1 - t / all)})`
+    if (t > all) go()
   }
 
   // ---------- words ----------
@@ -181,7 +230,7 @@ function play(): void {
   // ---------- signs at the edge of the screen ----------
   const mark = (html: string, cls = '') => { const d = document.createElement('div'); d.className = 'mark ' + cls; d.innerHTML = html; d.hidden = true; $('marks').append(d); return d }
   const ARROW = '<svg viewBox="0 0 30 30"><path d="M29 15 2 25l6-10L2 5Z" fill="#4fb2ff" stroke="#f2f5f7" stroke-width="2"/></svg><span></span>'
-  const lostMark = mark(ARROW), busMark = mark(ARROW), crateMark = mark(ARROW.replace('#4fb2ff', '#ff8a1f'), 'crate'), campMark = mark('', 'camp')
+  const lostMark = mark(ARROW), busMark = mark(ARROW), crateMark = mark(ARROW.replace('#4fb2ff', '#ff8a1f'), 'crate'), campMark = mark('', 'camp'), tag = mark('', 'tag'), tagMark = mark(ARROW.replace('#4fb2ff', '#e2452f'), 'who')
   function point(d: HTMLElement, x: number, z: number, text: string): void {
     const s = stage.toScreen(x, 1, z), W = innerWidth, H = innerHeight, m = 54, bottom = H - 120
     const off = s.x < m || s.x > W - m || s.y < 80 || s.y > bottom
@@ -211,12 +260,14 @@ function play(): void {
     switch (e.type) {
       case 'spawn': {
         const z = sim.zeds.find(q => q.id === e.id)
-        const cls = klass.get(z?.from ?? 0) ?? LEADS[e.id % LEADS.length]!
+        // Nobody else out here looks like the one with the plate.
+        const others = LEADS.filter(c => c !== last?.lead), cls = z?.cls ?? klass.get(z?.from ?? 0) ?? others[e.id % others.length]!
         const b = new Body(e.kind, cls, e.id)
         if (z) b.root.position.set(z.x, 0, z.z)
         zeds.set(e.id, b)
         stage.scene.add(b.root)
         if (e.kind === 'turned') rise.set(e.id, 1)
+        if (z?.named && last) b.wear(last.plate)
         if (!quiet && (e.kind === 'stilt' || e.kind === 'climber' || isBoss(e.kind)) && z) { sound.groan(e.kind, pan(z.x, z.z), 1.3); if (isBoss(e.kind)) stage.shake = Math.max(stage.shake, 0.5) }
         break
       }
@@ -268,6 +319,20 @@ function play(): void {
         break
       }
       case 'boom': fx.boom(e.x, e.z); stage.shake = 1; stop = 0.06; if (!quiet) sound.boom(pan(e.x, e.z)); break
+      case 'peril': {
+        const p = e.peril
+        if (quiet) break
+        sound.peril(p.kind, p.warn + (p.from + p.to) / p.speed)
+        say(p.kind === 'truck' ? 'A truck with no driver' : p.kind === 'wave' ? 'The sea is coming in' : 'The mountain is coming down', 'Get off the red', p.warn + 0.6, true)
+        break
+      }
+      case 'crash': fx.crash(e.x, e.z, e.r); stage.shake = 1.25; stop = 0.09; if (!quiet) sound.boom(pan(e.x, e.z)); break
+      case 'swept': if (sim.place === 'shore') fx.splash(e.x, e.z, 3); else if (sim.place === 'snow') fx.crumb(e.x, e.z); break
+      case 'shove': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0xffffff, e.r); stage.shake = Math.max(stage.shake, 0.2) } break }
+      case 'wake': { const z = sim.zeds.find(q => q.id === e.id); if (z && last && !quiet) { say(last.plate, `${CAST[z.cls ?? 'pistol'].name} is still out here`, 2.2, true); sound.groan('turned', pan(z.x, z.z), 1.6) } break }
+      case 'rest': fx.ring(e.x, e.z, 0x9fdcff, 4); fx.spark(e.x, 1, e.z, 0xbfe6ff, 26); slow = Math.max(slow, 0.5); if (!quiet) { say(`+${e.gain}`, `${last?.plate ?? 'They'} can rest now`, 2.6); sound.rest() } break
+      case 'bump': fx.spark(e.x, 0.8, e.z, 0xffd070, 22); for (let i = 0; i < 6; i++) fx.dust(e.x, e.z); stage.shake = Math.max(stage.shake, 0.7); if (!quiet) sound.bump(); break
+      case 'arrive': for (const p of sim.team) for (let i = 0; i < 3; i++) fx.dust(p.x, p.z); if (!quiet) { say(STOP[sim.place].name, STOP[sim.place].line, 2.6); sound.crate(0) } break
       case 'swing': swing.set(e.id, 0.0001); break
       case 'bite':
         fx.blood(e.x, e.z, Math.random() - 0.5, Math.random() - 0.5, 6)
@@ -278,11 +343,12 @@ function play(): void {
       case 'down':
         fx.stain(e.x, e.z, 0.9)
         slow = Math.max(slow, e.leader ? 0.9 : 0.35)
+        if (e.leader && e.left && !quiet) passAt = clock + 0.55
         if (!quiet) sound.down(!e.left)
         if (e.left) {
           const who = CAST[klass.get(e.id) ?? 'pistol'].name, now = CAST[sim.leader.cls]
           if (e.alone) note(`Too late for ${who}`, 1.8, true)
-          else say(`${who} is down`, e.leader ? `You are ${now.name} now` : now.loses[0]!, 2.2, true)
+          else say(`${who} is down`, now.loses[0]!, 2.2, true)
         }
         break
       case 'turn': { const b = people.get(e.person); if (b) { b.dispose(); people.delete(e.person) } once('turn', 'The bitten get back up', 2); break }
@@ -297,23 +363,26 @@ function play(): void {
     }
   }
 
+  let passAt = 0
   function finish(out: boolean): void {
     endAt = clock
+    passAt = 0
     if (demo || !run) return
     const saved = out ? sim.team.length : 0, here = sim.score - sim.before
     run.road.push({ place: sim.place, score: here, out })
     run.score = sim.score; run.t += Math.floor(sim.t); run.at = Date.now(); run.streak = Math.max(run.streak, sim.best)
     run.saved = saved
-    const { rank, record } = board.save(run, sim.kills)
-    board.setCamp(sim.place, out ? null : { plate, n: Math.max(1, sim.rescued) })
+    const { rank, record } = board.save(run, sim.kills), day = daily ? board.saveToday(run) : 0
+    // Whoever falls stays. Whoever was here before them only leaves once they have been laid to rest.
+    if (!daily) board.setCamp(sim.place, out ? (sim.rested === false ? last : null) : { plate, n: Math.max(1, sim.rescued), lead: sim.leader.cls })
     if (out) sound.rescue(5)
     const el = $('end'), on = goesOn(), next = turn(), crew = sim.team.map(p => `<img alt="${CAST[p.cls].name}" src="${cards.small[p.cls] ?? ''}">`).join('')
     el.innerHTML = `<h2>${COUNT[saved]} made the bus</h2>${out ? `<div class="crew">${crew}</div>` : ''}
-      <div class="big">${sim.score.toLocaleString('en-US')}</div>${board.plateHtml({ plate }, rank ? `Number ${rank} on the board` : 'Not on the board')}
+      <div class="big">${sim.score.toLocaleString('en-US')}</div>${board.plateHtml({ plate }, daily ? `Number ${day} today` : rank ? `Number ${rank} on the board` : 'Not on the board')}
       ${board.roadHtml(run.road, on ? after(sim.place) : undefined)}
       <p class="sum">${record ? `<span class="record">Best ever at ${STOP[sim.place].name}</span>` : ''}<span><b>${sim.kills}</b> put down</span>${sim.best >= 5 ? `<span><b>${sim.best}</b> in a row</span>` : ''}<span><b>${sim.rescued}</b> found</span></p>
-      ${out ? '' : '<p class="camp">Your camp stays here. The next player will find it, and whoever is left of you.</p>'}
-      <p class="again">${on ? 'Move to ride on' : `Move to play: ${STOP[next.place].name}, as ${CAST[next.lead].name}`}<i style="animation-duration:${LINGER}s"></i></p>`
+      ${out ? '' : daily ? '' : `<p class="camp">${CAST[sim.leader.cls].name} gets back up. The next player at ${STOP[sim.place].name.replace('The', 'the')} meets them, with your plate on.</p>`}
+      <p class="again">${on ? 'Move to ride on' : daily ? 'Move to try it again' : `Move to play: ${STOP[next.place].name}, as ${CAST[next.lead].name}`}<i style="animation-duration:${LINGER}s"></i></p>`
     setTimeout(() => { if (endAt && !demo) { el.hidden = false; $('hud').hidden = true } }, out ? 350 : 1100)
   }
 
@@ -332,20 +401,23 @@ function play(): void {
     if (both) fx.print(x, z, face, -1.5, size)
   }
 
+  let tilt = 0, busZ = 0
   function place(dt: number): void {
     const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), big = new THREE.Vector3(1.5, 1.5, 1.5), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
     for (const p of [...sim.team, ...sim.lost, ...sim.fallen]) {
       let b = people.get(p.id)
+      const roof = sim.ride && p.state === 'team' ? bus.top + busMesh.position.y : 0
       if (!b) { b = new Body('person', p.cls, 0); people.set(p.id, b); klass.set(p.id, p.cls); stage.scene.add(b.root); b.root.rotation.y = p.face }
-      b.root.position.set(p.x, sunk(p.x, p.z), p.z)
+      b.root.position.set(p.x, roof || sunk(p.x, p.z), p.z)
       b.root.rotation.y += angle(p.face - b.root.rotation.y) * (1 - Math.exp(-dt * 20))
       const k = Math.max(0, (kick.get(p.id) ?? 0) - dt * 9)
       kick.set(p.id, k)
       b.flash.value = Math.max(0, b.flash.value - dt * 6)
       b.twin = p.cls === 'pistol' && !!sim.taken.both
-      b.pose(dt, { speed: p.state === 'team' ? Math.hypot(p.vx, p.vz) : 0, aim: p.state === 'team' ? Math.min(1, p.aim * 5) : 0, kick: k, cower: p.state === 'lost' ? 1 : 0, fall: p.state === 'down' ? Math.min(1, p.t * 2.4) : 0 })
+      b.pose(dt, { speed: p.state === 'team' && !sim.ride ? Math.hypot(p.vx, p.vz) : 0, aim: p.state === 'team' ? Math.min(1, p.aim * 5) : 0, kick: k, cower: p.state === 'lost' ? 1 : 0, fall: p.state === 'down' ? Math.min(1, p.t * 2.4) : 0 })
       const jet = jets.get(p.id)
       if (jet && (jet.t -= dt) > 0 && p.state === 'team') { b.muzzle(mouth); fx.flame(mouth, b.root.rotation.y, jet.range, dt) }
+      if (roof) continue
       if (p.state === 'team') tread(p.id, p.x, p.z, p.face, 0.62, 1)
       if (p.state === 'team' && Math.hypot(p.vx, p.vz) > 2 && depth(p.x, p.z) < 0 && Math.random() < dt * 5) fx.dust(p.x, p.z)
     }
@@ -361,7 +433,7 @@ function play(): void {
       if (z.dash > 0 && Math.random() < dt * 40) fx.dust(z.x, z.z)
       b.root.rotation.y = z.kind === 'snowball' && Math.hypot(z.vx, z.vz) > 0.4 ? Math.atan2(z.vx, z.vz) : z.face
       b.flash.value = Math.max(0, b.flash.value - dt * 7)
-      const up1 = Math.max(0, (rise.get(z.id) ?? 0) - dt * 1.3)
+      const up1 = z.named === 'waits' ? 1 : Math.max(0, (rise.get(z.id) ?? 0) - dt * 1.3)
       rise.set(z.id, up1)
       b.pose(dt, { speed: Math.hypot(z.vx, z.vz), swing: strike(z, dt), fall: up1 })
     }
@@ -387,7 +459,7 @@ function play(): void {
     cells.instanceMatrix.needsUpdate = meds.instanceMatrix.needsUpdate = true
 
     const L = sim.leader
-    ring.visible = discs.visible = sim.team.length > 0 && !(endAt && sim.over === 'out')
+    ring.visible = discs.visible = sim.team.length > 0 && !sim.ride && !(endAt && sim.over === 'out')
     ring.position.set(L.x, 0.04, L.z)
     discs.count = Math.max(0, sim.team.length - 1)
     for (let i = 1; i < sim.team.length; i++) discs.setMatrixAt(i - 1, M4.makeTranslation(sim.team[i]!.x, 0.035, sim.team[i]!.z))
@@ -395,7 +467,7 @@ function play(): void {
 
     let nf = 0
     const foot = (x: number, z: number, r: number) => { if (nf < 90) feet.setMatrixAt(nf++, M4.compose(v.set(x, 0.025, z), q.identity(), new THREE.Vector3(r, 1, r))) }
-    for (const p of [...sim.team, ...sim.lost]) foot(p.x, p.z, p.cls === 'shotgun' || p.cls === 'fists' ? 0.75 : 0.55)
+    for (const p of sim.ride ? [] : [...sim.team, ...sim.lost]) foot(p.x, p.z, p.cls === 'shotgun' || p.cls === 'fists' ? 0.75 : 0.55)
     for (const z of sim.zeds) foot(z.x, z.z, isBoss(z.kind) ? 2 : z.kind === 'bloat' || z.kind === 'diver' || z.kind === 'climber' ? 0.95 : z.kind === 'stilt' ? 0.8 : 0.55)
     feet.count = nf
     feet.instanceMatrix.needsUpdate = true
@@ -423,8 +495,14 @@ function play(): void {
     if (b) {
       bus.body.rotation.y = b.dir > 0 ? 0 : Math.PI
       busMesh.position.set(b.x, b.state === 'waiting' ? Math.sin(clock * 30) * 0.006 : Math.abs(Math.sin(clock * 11)) * 0.05, b.z)
+      // It leans into every turn of the wheel.
+      const v = dt > 0 ? Math.max(-7, Math.min(7, (b.z - busZ) / dt)) : 0
+      busZ = b.z
+      tilt += ((sim.ride ? v : 0) - tilt) * (1 - Math.exp(-dt * 7))
+      busMesh.rotation.set(tilt * 0.006, -tilt * b.dir * 0.016, 0)
+      if (sim.ride && Math.random() < dt * 40) fx.dust(b.x - b.dir * 4.6, b.z + (Math.random() - 0.5) * 2)
       busLight.position.set(b.x - b.dir * -5.6, 1.4, b.z)
-      if (b.state !== 'leaving') point(busMark, b.x, b.z, 'Bus')
+      if (b.state === 'coming' || b.state === 'waiting') point(busMark, b.x, b.z, 'Bus')
       else busMark.hidden = true
     } else busMark.hidden = true
 
@@ -432,9 +510,21 @@ function play(): void {
     if (sim.camp) {
       campMesh.position.set(sim.camp.x, 0, sim.camp.z)
       const s = stage.toScreen(sim.camp.x, 3.4, sim.camp.z)
-      campMark.hidden = !!endAt || s.x < 0 || s.x > innerWidth || s.y < 60
+      campMark.hidden = !!endAt || sim.rested === true || s.x < 0 || s.x > innerWidth || s.y < 60
       campMark.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%)`
     } else campMark.hidden = true
+    // The plate over the head of whoever wears it, or an arrow to where they are.
+    const n = sim.zeds.find(z => z.named === 'up')
+    tag.hidden = tagMark.hidden = !n || !!endAt || demo
+    if (n && !endAt && !demo) {
+      const s = stage.toScreen(n.x, 2.35, n.z), on = s.x > 30 && s.x < innerWidth - 30 && s.y > 60 && s.y < innerHeight - 110
+      tag.hidden = !on
+      tag.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%)`
+      if (on) tagMark.hidden = true; else point(tagMark, n.x, n.z, last?.plate ?? '')
+      campMark.hidden = true
+    }
+    storm.step(sim.peril, dt)
+    stage.shake = Math.max(stage.shake, storm.shake)
   }
 
   function strike(z: Zed, dt: number): number {
@@ -470,6 +560,7 @@ function play(): void {
     ;($('power').firstElementChild as HTMLElement).style.width = `${sim.levelProgress * 100}%`
     const b = sim.bus && !(sim.bus.state === 'leaving' && sim.t < RULES.busAt) ? sim.bus : null, left = b?.state === 'waiting' ? RULES.busLeaves - sim.t : RULES.busStop - sim.t, el = $('bus')
     el.classList.toggle('now', b?.state === 'waiting')
+    el.hidden = !!sim.ride
     el.firstElementChild!.textContent = b?.state === 'waiting' ? 'Bus leaves in' : b?.state === 'leaving' ? 'Bus' : 'Team bus in'
     el.lastElementChild!.textContent = b?.state === 'leaving' ? 'gone' : `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, '0')}`
     slots()
@@ -478,14 +569,18 @@ function play(): void {
     if (sim.t > 7 && !sim.stop && sim.zeds.length > 1 && noteT <= 0) once('stop', 'Stand still and they fire faster', 2.6)
   }
 
+  let frozen = false
   function advance(dt: number): void {
+    if (frozen) return
     clock += dt
     stop = Math.max(0, stop - dt)
     slow = Math.max(0, slow - dt)
     const speed = stop > 0 ? 0.04 : slow > 0 ? 0.35 : 1
     acc += Math.min(dt, 0.1) * speed
     hands.read()
-    if (sim.offer) { acc = 0; choosing(); return }
+    if (sim.offer) { acc = 0; passAt = passAt && clock + 0.2; choosing(); return }
+    if (passAt && clock > passAt && !endAt) { passAt = 0; handOver() }
+    if (pass) { acc = 0; waiting(); return }
     while (acc >= STEP && !sim.offer) {
       acc -= STEP
       const g = stage.toGround(hands.x, hands.y)
@@ -494,7 +589,7 @@ function play(): void {
       for (const e of sim.events) react(e)
       sim.events.length = 0
     }
-    const L = sim.leader, lead = demo ? 0 : 0.28, k = 1 - Math.exp(-dt * 5)
+    const L = sim.ride ? { x: sim.bus!.x + sim.bus!.dir * 5.8, z: sim.bus!.z * 0.5, vx: 0, vz: 0 } : sim.leader, lead = demo ? 0 : 0.28, k = 1 - Math.exp(-dt * (sim.ride ? 9 : 5))
     stage.eye.x += (L.x + L.vx * lead - stage.eye.x) * k
     stage.eye.z += (L.z + L.vz * lead - stage.eye.z) * k
     place(dt * (stop > 0 ? 0.1 : speed))
@@ -508,14 +603,14 @@ function play(): void {
     }
     if (!demo) {
       sound.music(Math.min(1, sim.t / 100), !endAt)
-      if (clock > groanAt && sim.zeds.length) { const z = sim.zeds[Math.floor(Math.random() * sim.zeds.length)]!; sound.groan(z.kind, pan(z.x, z.z), Math.max(0.25, 1 - Math.hypot(z.x - L.x, z.z - L.z) / 16)); groanAt = clock + 0.5 + Math.random() * 1.6 }
+      if (clock > groanAt && sim.zeds.length && !sim.ride) { const z = sim.zeds[Math.floor(Math.random() * sim.zeds.length)]!; sound.groan(z.kind, pan(z.x, z.z), Math.max(0.25, 1 - Math.hypot(z.x - L.x, z.z - L.z) / 16)); groanAt = clock + 0.5 + Math.random() * 1.6 }
       if (clock > liveAt && !endAt) { liveAt = clock + 0.5; board.live(sim.score, sim.team.map(p => p.cls), plate, sim.place) }
     }
     hud(dt)
   }
 
   // ---------- keep it smooth on a weak machine ----------
-  let last = 0, sum = 0, n = 0
+  let prev = 0, sum = 0, n = 0
   function pace(ms: number): void {
     if (ms > 250) return
     sum += ms; n++
@@ -526,8 +621,8 @@ function play(): void {
   }
   function frame(now: number): void {
     requestAnimationFrame(frame)
-    const ms = last ? now - last : 16
-    last = now
+    const ms = prev ? now - prev : 16
+    prev = now
     pace(ms)
     const dt = Math.min(0.1, ms / 1000)
     advance(dt)
@@ -541,13 +636,18 @@ function play(): void {
   attract()
   const warm = (['heap', 'hull', 'snowball', 'bloat', 'skier', 'person'] as const).map((k, i) => { const b = new Body(k, k === 'person' ? 'fists' : 'pistol', i); b.root.position.set(i * 3, 0, 3); stage.scene.add(b.root); return b })
   busMesh.visible = campMesh.visible = crate.visible = true
+  storm.warm()
+  storm.peek(true)
   stage.render(0, 0)
+  storm.peek(false)
+  storm.clear()
   for (const b of warm) b.root.visible = false // kept, so their shaders stay
   requestAnimationFrame(frame)
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.
   Object.assign(window, { r9: {
-    stage, fx, sound, people, zeds, VIEW, get sim() { return sim }, start, ride, attract, cards,
+    stage, fx, storm, sound, people, zeds, VIEW, hands, handOver, get sim() { return sim }, start, ride, attract, cards,
+    freeze(on = true) { frozen = on },
     /** Straight to a place, with someone. */
     at(place: Place, lead: Cls = 'pistol', more: Partial<Trip> = {}) { plate ||= board.newPlate(); run ??= { id: 'check', plate, score: 0, saved: 0, t: 0, at: 0, road: [], lead, streak: 0 }; enter({ ...trip(place, lead), ...more }, false) },
     skip(seconds: number, drive = true) {
@@ -558,7 +658,8 @@ function play(): void {
         sim.step(STEP, drive ? pilot(sim, 0.75, clock) : { x: 0, z: 0 })
         for (const e of sim.events) react(e)
         sim.events.length = 0
-        stage.eye.set(sim.leader.x, 0.9, sim.leader.z)
+        passAt = 0
+        stage.eye.set(sim.ride ? sim.bus!.x + sim.bus!.dir * 5.8 : sim.leader.x, 0.9, sim.leader.z)
         place(STEP); fx.step(STEP)
       }
       demo = was

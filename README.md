@@ -2,7 +2,7 @@
 
 A two-minute zombie survivor for people standing in a queue. You only move: the squad aims and shoots on its own. Pick up whoever is still alive on the road, and get as many as you can onto the team bus before it leaves. The bus then drops them at the next stop, and it starts again somewhere harder.
 
-First playable, 24 December 2026. The name is provisional.
+Second version, 25 December 2026. The name is provisional.
 
 ## Play
 
@@ -11,24 +11,30 @@ First playable, 24 December 2026. The name is provisional.
 - **Blue smoke** is somebody alive. Reach them and they join, up to five. There are ten people, each with their own weapon, and a different one leads each run.
 - **A streak** grows with every kill and pays up to four times the points. A bite ends it and pays it flat.
 - **Orange** marks a supply drop: reach the crate for an extra upgrade.
-- **People die for good.** If you go down, somebody else leads. The bitten get back up on the other side.
+- **When whoever drives goes down, the wheel changes hands.** The game stops and shows who is next. Give the screen to the person beside you, or keep driving.
+- **Whoever fell last at this stop is still out here,** back on their feet and wearing that player's licence plate. Lay them to rest for 250 points.
+- **Once a stop, something big comes through,** and the ground turns red where it will pass. A fuel truck with no driver, a wave, an avalanche. It takes the dead too, so lead them into it.
+- **Some upgrades belong to two people** and work while both are standing. Some only work at one stop.
 - **The bus** stops at 1:41 and leaves at 2:25. Every person aboard is worth 250 points.
 - **M** mutes.
 
-A stop lasts two and a half minutes at most and has its own score. Riding on is optional, and the points add up.
+A stop lasts two and a half minutes at most and has its own score. Riding on is optional, and the points add up. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
 
-| Stop | The ground | Who walks there | Who comes last |
-|---|---|---|---|
-| The Meadow | Tall grass | Walkers, crawlers, runners, the bloated, the tall ones | The Heap |
-| The Shore | The sea slows you down | Surfers and divers | A fishing boat with legs. It charges |
-| The Pass | Ice slides under you | Skiers and climbers | A snowball full of people |
+**Today's road** (the blue sign on the opening screen, or T) starts at the same stop, with the same driver and the same people out there, for everyone until midnight. It has its own scoreboard.
+
+| Stop | The ground | Who walks there | What comes through | Who comes last |
+|---|---|---|---|---|
+| The Meadow | Tall grass | Walkers, crawlers, runners, the bloated, the tall ones | A fuel truck | The Heap |
+| The Shore | The sea slows you down | Surfers and divers | A wave | A fishing boat with legs. It charges |
+| The Pass | Ice slides under you | Skiers and climbers | An avalanche in three lanes | A snowball full of people |
 
 ## At an event
 
 - Left alone, the game plays itself as an attract screen. After a run it goes back there in 16 seconds.
 - `?booth` keeps it to one stop per person, so the queue moves.
+- `?today` plays nothing but today's road, for a one-day contest.
 - `?stop=meadow`, `shore` or `snow` and `?lead=pistol` (or any other weapon) fix the place and the leader.
-- Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop and the day's totals. It works offline.
+- Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop, the best on today's road and the day's totals. It works offline.
 - Nobody types a name: each run gets a licence plate. Scores stay in that browser's local storage.
 
 ## Run it
@@ -48,6 +54,7 @@ Built with three.js, TypeScript and Vite. The people, the dead and the heavy pro
 |---|---|
 | `src/sim.ts` | All the rules, no drawing. Same seed, same run. |
 | `src/places.ts` | The three stops: who walks there, the last one, where the ground is wet |
+| `src/peril.ts`, `src/storm.ts` | The truck, the wave and the avalanche: rules, then drawing |
 | `src/map.ts` | The endless world as data |
 | `src/bodies.ts`, `src/props.ts` | People, the dead, cars, signs, the bus |
 | `src/stage.ts` | Camera, sun, who the grass bends for |

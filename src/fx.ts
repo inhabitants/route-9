@@ -121,7 +121,7 @@ export class Fx {
   constructor(private scene: THREE.Scene, private lights: THREE.PointLight[]) {
     this.hard = new Bits(scene, 420, true)
     this.hot = new Bits(scene, 260, false)
-    this.soft = new Puffs(scene, 260)
+    this.soft = new Puffs(scene, 420)
     this.stains = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), stainMaterial(), 420)
     this.stains.frustumCulled = false
     this.stains.receiveShadow = true
@@ -200,11 +200,12 @@ export class Fx {
 
   /** A jet, fed every frame while the trigger is down: white at the nozzle, orange on the way, dark red where it ends. */
   flame(from: THREE.Vector3, face: number, range: number, dt: number): void {
+    const dive = Math.max(0, from.y - 2) * 3 // from the roof of the bus it points down
     this.fuel += dt * 95
     for (; this.fuel > 0; this.fuel--) {
       const a = face + (Math.random() - 0.5) * 0.42, k = Math.random(), v = range * (2 + k), back = Math.random() * dt * v, sx = Math.sin(a), sz = Math.cos(a)
-      this.soft.add(k < 0.42 ? 0xffc63a : k < 0.8 ? 0xff7a14 : 0xe03c10, 0.86, { x: from.x + sx * back, y: from.y - 0.04, z: from.z + sz * back, vx: sx * v, vy: 0.1 + Math.random() * 0.8, vz: sz * v, s: 0.13, grow: 2.3 + Math.random() * 1.3, life: 0.3 + Math.random() * 0.16 })
-      if (k < 0.34) this.hot.add(k < 0.12 ? 0xfff0b0 : 0xffa030, { x: from.x + sx * back, y: from.y, z: from.z + sz * back, vx: sx * v * 1.05, vy: Math.random() * 1.2, vz: sz * v * 1.05, s: 0.1, life: 0.16 + Math.random() * 0.14, g: 0, grow: 0.7 }, 2)
+      this.soft.add(k < 0.42 ? 0xffc63a : k < 0.8 ? 0xff7a14 : 0xe03c10, 0.86, { x: from.x + sx * back, y: from.y - 0.04, z: from.z + sz * back, vx: sx * v, vy: 0.1 + Math.random() * 0.8 - dive, vz: sz * v, s: 0.13, grow: 2.3 + Math.random() * 1.3, life: 0.3 + Math.random() * 0.16 })
+      if (k < 0.34) this.hot.add(k < 0.12 ? 0xfff0b0 : 0xffa030, { x: from.x + sx * back, y: from.y, z: from.z + sz * back, vx: sx * v * 1.05, vy: Math.random() * 1.2 - dive, vz: sz * v * 1.05, s: 0.1, life: 0.16 + Math.random() * 0.14, g: 0, grow: 0.7 }, 2)
     }
     this.light(from.x + Math.sin(face) * 1.4, 1, from.z + Math.cos(face) * 1.4, 0xff9a40, 9, 0.12)
   }
@@ -232,6 +233,31 @@ export class Fx {
     this.light(x, 1.3, z, 0xffa04a, 32, 0.22)
     this.ring(x, z, 0xffb050, r)
   }
+
+  /** A lump of dust, smoke or powder: colour, thickness, size, how it grows, how long it lasts, how fast it climbs. */
+  cloud(x: number, y: number, z: number, color: number, a: number, s: number, grow: number, life: number, up = 0.5, vx = 0, vz = 0): void {
+    this.soft.add(color, a, { x, y, z, vx: vx + (Math.random() - 0.5) * 1.2, vy: up * (0.6 + Math.random() * 0.8), vz: vz + (Math.random() - 0.5) * 1.2, s: s * (0.7 + Math.random() * 0.6), grow, life: life * (0.7 + Math.random() * 0.6) })
+  }
+  /** Drops torn off the top of a wave. */
+  spray(x: number, y: number, z: number, vx: number, vz: number): void {
+    this.hard.add(0xf2faf8, { x, y, z, vx: vx * (0.6 + Math.random() * 0.9), vy: 1.5 + Math.random() * 3.5, vz: vz * (0.6 + Math.random() * 0.9), s: 0.06 + Math.random() * 0.12, life: 0.7 + Math.random() * 0.4 })
+    if (Math.random() < 0.6) this.cloud(x, y, z, 0xeef8f6, 0.4, 0.6, 1.4, 0.6, 0.8, vx * 0.6, vz * 0.6)
+  }
+
+  /** Everything the truck was carrying. */
+  crash(x: number, z: number, r: number): void {
+    this.blast(x, z, r)
+    for (let i = 0; i < 60; i++) { const a = Math.random() * 6.28, v = r * (0.5 + Math.random() * 1.5); this.hot.add(i % 3 ? 0xff8420 : 0xffd668, { x, y: 0.9, z, vx: Math.sin(a) * v, vy: 2 + Math.random() * 7, vz: Math.cos(a) * v, s: 0.3 + Math.random() * 0.6, life: 0.35 + Math.random() * 0.5, g: 5 }, 2.2) }
+    for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, v = 1 + Math.random() * r * 0.9; this.soft.add(i % 3 ? 0xffa238 : 0xe4521a, 0.8, { x, y: 0.8, z, vx: Math.sin(a) * v, vy: 1.4 + Math.random() * 3, vz: Math.cos(a) * v, s: 1.2, grow: 2.2, life: 0.4 + Math.random() * 0.5 }) }
+    for (let i = 0; i < 22; i++) { const a = Math.random() * 6.28, v = 0.6 + Math.random() * 3; this.soft.add(0x55494a, 0.6, { x, y: 1.4 + Math.random(), z, vx: Math.sin(a) * v, vy: 1.8 + Math.random() * 2, vz: Math.cos(a) * v, s: 1.4, grow: 1.7, life: 1.4 + Math.random() * 1.2 }) }
+    for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, v = 3 + Math.random() * 8; this.hard.add(i % 3 ? 0xb8402c : 0xd9c69c, { x, y: 1, z, vx: Math.sin(a) * v, vy: 4 + Math.random() * 7, vz: Math.cos(a) * v, s: 0.12 + Math.random() * 0.3, life: 1.3 + Math.random() }) }
+    for (let i = 0; i < 5; i++) this.stain(x + (Math.random() - 0.5) * 3, z + (Math.random() - 0.5) * 3, 1.4 + Math.random(), 0x3a3230)
+    this.light(x, 2.4, z, 0xff8a3a, 110, 0.6)
+    this.ring(x, z, 0xffa040, r)
+  }
+
+  /** A little of it, for whoever gets caught. */
+  crumb(x: number, z: number): void { for (let i = 0; i < 6; i++) this.cloud(x, 0.6, z, 0xf4f8ff, 0.6, 0.6, 1.5, 0.7) }
 
   /** A great ball of snow comes apart. */
   crumble(x: number, z: number): void {
@@ -269,7 +295,7 @@ export class Fx {
   /** From the mouth of the gun to wherever it ended. */
   shot(from: THREE.Vector3, tx: number, tz: number, big: number): void {
     const mx = from.x, mz = from.z, y = from.y, dx = tx - mx, dz = tz - mz, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, len = Math.max(0.3, d - 0.2)
-    this.ray1(mx, y, mz, mx + ux * len, y, mz + uz * len, big, 0.055, 3.4, 2.3, 1)
+    this.ray1(mx, y, mz, mx + ux * len, y > 2.4 ? 1.1 : y, mz + uz * len, big, 0.055, 3.4, 2.3, 1)
     for (let k = 0; k < 3; k++) this.hot.add(0xffc25a, { x: mx, y, z: mz, vx: ux * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, vy: (Math.random() - 0.3) * 2, vz: uz * (3 + Math.random() * 5) + (Math.random() - 0.5) * 3, s: 0.13 * big, life: 0.07, g: 0 }, 2.6)
     this.hot.add(0xffe2a0, { x: mx, y, z: mz, s: 0.3 * big, life: 0.05, g: 0 }, 3)
     this.hard.add(0xb98a3a, { x: mx - ux * 0.35, y, z: mz - uz * 0.35, vx: -uz * 1.8 + (Math.random() - 0.5), vy: 2.4 + Math.random(), vz: ux * 1.8 + (Math.random() - 0.5), s: 0.055, life: 1.6 })
