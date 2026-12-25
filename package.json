@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:patch": "tsc --noEmit && vite build --config vite.patch.config.ts",
     "preview": "vite preview --port 5309",
     "check": "sh check/run.sh"
   },

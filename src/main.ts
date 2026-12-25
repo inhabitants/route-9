@@ -33,7 +33,7 @@ const ASK = new URLSearchParams(location.search), BOOTH = ASK.has('booth'), TODA
 if (ASK.has('board')) board.showBoard($('board'))
 else void loadModels().then(play)
 
-function play(): void {
+async function play(): Promise<void> {
   const stage = new Stage($<HTMLCanvasElement>('view'))
   const fx = new Fx(stage.scene, stage.flashes)
   const storm = new Storm(stage.scene, fx)
@@ -135,6 +135,9 @@ function play(): void {
     sound.horn()
   }
 
+  /** Nothing starts before the road can be drawn. */
+  let ready = false
+
   /** A blink of paper between two places. */
   let blink = 0
   function through(go: () => void): void {
@@ -145,13 +148,14 @@ function play(): void {
   const goesOn = () => sim.over === 'out' && !BOOTH
 
   const hands = new Hands(stage.canvas, $('stick'), () => {
+    if (!ready) return
     sound.wake()
     if (pass) { if (!pass.held && performance.now() / 1000 - pass.at > 0.35) go() }
     else if (demo) start()
     else if (endAt && clock - endAt > 1.3) through(goesOn() ? ride : start)
   })
   /** Nothing to press but this: the same road as everyone else today. */
-  const today = () => { if (!demo || $('daily').hidden || blink) return; sound.wake(); daily = true; through(start) }
+  const today = () => { if (!ready || !demo || $('daily').hidden || blink) return; sound.wake(); daily = true; through(start) }
   $('daily').addEventListener('click', today)
   addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle(); if (e.code === 'KeyT') today() })
   addEventListener('resize', () => stage.resize())
@@ -651,7 +655,8 @@ function play(): void {
   }
 
   // Everything that would stutter the first time it shows up shows up once, before anyone is looking.
-  for (const c of LEADS) cards.face(c)
+  // A little at a time, so the page keeps answering while it happens.
+  for (const c of LEADS) { cards.face(c); await new Promise(go => setTimeout(go)) }
   board.keepFaces(cards.small)
   stage.ready(['walker1', 'walker2', 'walker3', ...LEADS.map(c => CAST[c].body), ...LEADS.map(c => CAST[c].hold.gun).filter(g => g !== null)])
   attract()
@@ -659,10 +664,12 @@ function play(): void {
   busMesh.visible = campMesh.visible = crate.visible = true
   storm.warm()
   storm.peek(true)
+  await stage.study()
   stage.render(0, 0)
   storm.peek(false)
   storm.clear()
   for (const b of warm) b.root.visible = false // kept, so their shaders stay
+  ready = true
   requestAnimationFrame(frame)
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.

@@ -105,6 +105,16 @@ export class Stage {
   /** Send the pictures of whoever is about to show up to the graphics card now, not in the middle of a fight. */
   ready(names: ModelName[]): void { for (const n of names) this.renderer.initTexture(model(n).map) }
 
+  /** Let the graphics card read every shader on its own time. Left to the first frame, they hold the page for seconds. */
+  async study(): Promise<void> {
+    this.light(0)
+    this.world()
+    this.renderer.setRenderTarget(this.glass.scenery) // the shaders differ by where they draw
+    const done = this.renderer.compileAsync(this.scene, this.camera)
+    this.renderer.setRenderTarget(null)
+    await done
+  }
+
   /** A weak machine draws fewer pixels and grows less grass. False when there is nothing left to give up. */
   ease(): boolean {
     if (this.lines <= 480) return false
