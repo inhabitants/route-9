@@ -59,7 +59,7 @@ function play(): void {
   stage.scene.add(ring, discs, busMesh, ...doors, campMesh, crate, cells, meds, feet, flareLight, busLight)
 
   // ---------- the run ----------
-  let sim = new Sim(9), demo = true, plate = '', run: board.Run | null = null, endAt = 0, clock = 0, acc = 0, stop = 0, slow = 0, groanAt = 0, liveAt = 0, busted = false
+  let sim = new Sim(9), demo = true, name = '', run: board.Run | null = null, endAt = 0, clock = 0, acc = 0, stop = 0, slow = 0, groanAt = 0, liveAt = 0, busted = false
   const people = new Map<number, Body>(), zeds = new Map<number, Body>(), klass = new Map<number, Cls>(), rise = new Map<number, number>(), kick = new Map<number, number>(), swing = new Map<number, number>(), steps = new Map<number, { x: number; z: number; side: number }>(), jets = new Map<number, { range: number; t: number }>()
   let corpses: { body: Body; t: number; side: number; vx: number; vz: number }[] = []
   const told = new Set<string>()
@@ -88,6 +88,7 @@ function play(): void {
     stage.go(how.place)
     stage.ready([...new Set<ModelName>([...THINGS[how.place], ...here.crowd.map(c => c.kind), ...here.base, here.boss].filter((k): k is Exclude<typeof k, 'walker' | 'crawler' | 'turned'> => k !== 'walker' && k !== 'crawler' && k !== 'turned'))])
     sound.place(how.place)
+    if (!asDemo) sound.fresh()
     fx.clear()
     storm.clear()
     pass = null
@@ -102,7 +103,7 @@ function play(): void {
     $('note').className = ''
     $('chain').className = ''
     campMark.hidden = true
-    if (last) { campMark.textContent = `${last.plate} fell here`; tag.innerHTML = board.plateHtml({ plate: last.plate }, `was ${CAST[last.lead ?? how.squad[0]!].name}`) }
+    if (last) { campMark.textContent = `${last.name} fell here`; tag.innerHTML = board.badgeHtml({ name: last.name }, `was ${CAST[last.lead ?? how.squad[0]!].name}`) }
     slots()
   }
 
@@ -113,16 +114,16 @@ function play(): void {
     $('daily').hidden = TODAY || BOOTH
     $('daily').innerHTML = `${board.sign(road.place)}<span>Today's road<b>${mine ? `Beat ${mine.score.toLocaleString('en-US')}` : 'Be the first today'}</b></span><kbd>T</kbd>`
     $('who').innerHTML = `<img alt="" src="${cards.small[lead] ?? ''}"><span>${STOP[place].name}<b>You are ${CAST[lead].name}, ${CAST[lead].gun.toLowerCase()}</b></span>`
-    $('top3').innerHTML = (TODAY ? board.topToday() : board.top()).slice(0, 3).map(r => `<li>${board.plateHtml(r)}</li>`).join('')
+    $('top3').innerHTML = (TODAY ? board.topToday() : board.top()).slice(0, 3).map(r => `<li>${board.badgeHtml(r)}</li>`).join('')
   }
 
   /** A new trip. */
   function start(): void {
     const { place, lead } = turn()
     if (!daily) board.nextTurn()
-    plate = board.newPlate()
-    run = { id: `${Date.now()}`, plate, score: 0, saved: 0, t: 0, at: Date.now(), road: [], lead, streak: 0 }
-    enter(trip(place, lead, null, daily ? board.daily().seed : null), false)
+    name = board.newName()
+    run = { id: `${Date.now()}`, name, score: 0, saved: 0, t: 0, at: Date.now(), road: [], lead, streak: 0 }
+    enter({ ...trip(place, lead, null, daily ? board.daily().seed : null), booth: BOOTH }, false)
     say(daily ? `Today's road, ${STOP[place].name}` : STOP[place].name, daily ? 'The same for everyone, until midnight' : 'They shoot on their own', 2.4)
   }
 
@@ -260,15 +261,15 @@ function play(): void {
     switch (e.type) {
       case 'spawn': {
         const z = sim.zeds.find(q => q.id === e.id)
-        // Nobody else out here looks like the one with the plate.
+        // Nobody else out here looks like the one with the name.
         const others = LEADS.filter(c => c !== last?.lead), cls = z?.cls ?? klass.get(z?.from ?? 0) ?? others[e.id % others.length]!
         const b = new Body(e.kind, cls, e.id)
         if (z) b.root.position.set(z.x, 0, z.z)
         zeds.set(e.id, b)
         stage.scene.add(b.root)
         if (e.kind === 'turned') rise.set(e.id, 1)
-        if (z?.named && last) b.wear(last.plate)
-        if (!quiet && (e.kind === 'stilt' || e.kind === 'climber' || isBoss(e.kind)) && z) { sound.groan(e.kind, pan(z.x, z.z), 1.3); if (isBoss(e.kind)) stage.shake = Math.max(stage.shake, 0.5) }
+        if (z?.named && last) b.wear(last.name)
+        if (!quiet && (e.kind === 'stilt' || e.kind === 'climber' || isBoss(e.kind)) && z) { sound.groan(e.kind, pan(z.x, z.z), 1.3); if (isBoss(e.kind)) { sound.boss(); stage.shake = Math.max(stage.shake, 0.5) } }
         break
       }
       case 'shot':
@@ -290,10 +291,10 @@ function play(): void {
         if (e.hits) stop = Math.max(stop, 0.018)
         break
       }
-      case 'charge': { const z = sim.zeds.find(q => q.id === e.id); if (z && !quiet) { sound.charge(pan(z.x, z.z)); once('charge', 'It charges. Step aside', 1.6) } stage.shake = Math.max(stage.shake, 0.35); break }
+      case 'charge': { const z = sim.zeds.find(q => q.id === e.id); if (z && !quiet) { sound.charge(z.kind, pan(z.x, z.z)); once('charge', 'It charges. Step aside', 1.6) } stage.shake = Math.max(stage.shake, 0.35); break }
       case 'bank': if (!quiet) { sound.bank(e.n, e.broken); bank(e.n, e.mult, e.gain, e.broken) } break
       case 'supply': if (!quiet) sound.crate(pan(e.x, e.z)); once('supply', 'Supplies coming down', 2); break
-      case 'opened': { const L = sim.leader; fx.ring(L.x, L.z, 0xffa23f, 3.2); fx.spark(L.x, 0.9, L.z, 0xffc27a, 16); if (quiet) sim.pick(1); else { sound.level(); hands.drop(); padHeld = true; cards.show(sim.offer!, sim.taken, 'Supplies. Pick one more') } break }
+      case 'opened': { const L = sim.leader; fx.ring(L.x, L.z, 0xffa23f, 3.2); fx.spark(L.x, 0.9, L.z, 0xffc27a, 16); if (quiet) sim.pick(1); else { sound.opened(); sound.level(); hands.drop(); padHeld = true; cards.show(sim.offer!, sim.taken, 'Supplies. Pick one more') } break }
       case 'saved': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0xffffff, 2.6); say(CAST[p.cls].name, 'Not today', 1.6) } slow = Math.max(slow, 0.4); if (!quiet) sound.heal(); break }
       case 'hit': {
         const b = zeds.get(e.id)
@@ -329,10 +330,10 @@ function play(): void {
       case 'crash': fx.crash(e.x, e.z, e.r); stage.shake = 1.25; stop = 0.09; if (!quiet) sound.boom(pan(e.x, e.z)); break
       case 'swept': if (sim.place === 'shore') fx.splash(e.x, e.z, 3); else if (sim.place === 'snow') fx.crumb(e.x, e.z); break
       case 'shove': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0xffffff, e.r); stage.shake = Math.max(stage.shake, 0.2) } break }
-      case 'wake': { const z = sim.zeds.find(q => q.id === e.id); if (z && last && !quiet) { say(last.plate, `${CAST[z.cls ?? 'pistol'].name} is still out here`, 2.2, true); sound.groan('turned', pan(z.x, z.z), 1.6) } break }
-      case 'rest': fx.ring(e.x, e.z, 0x9fdcff, 4); fx.spark(e.x, 1, e.z, 0xbfe6ff, 26); slow = Math.max(slow, 0.5); if (!quiet) { say(`+${e.gain}`, `${last?.plate ?? 'They'} can rest now`, 2.6); sound.rest() } break
+      case 'wake': { const z = sim.zeds.find(q => q.id === e.id); if (z && last && !quiet) { say(last.name, `${CAST[z.cls ?? 'pistol'].name} is still out here`, 2.2, true); sound.groan('turned', pan(z.x, z.z), 1.6) } break }
+      case 'rest': fx.ring(e.x, e.z, 0x9fdcff, 4); fx.spark(e.x, 1, e.z, 0xbfe6ff, 26); slow = Math.max(slow, 0.5); if (!quiet) { say(`+${e.gain}`, `${last?.name ?? 'They'} can rest now`, 2.6); sound.rest() } break
       case 'bump': fx.spark(e.x, 0.8, e.z, 0xffd070, 22); for (let i = 0; i < 6; i++) fx.dust(e.x, e.z); stage.shake = Math.max(stage.shake, 0.7); if (!quiet) sound.bump(); break
-      case 'arrive': for (const p of sim.team) for (let i = 0; i < 3; i++) fx.dust(p.x, p.z); if (!quiet) { say(STOP[sim.place].name, STOP[sim.place].line, 2.6); sound.crate(0) } break
+      case 'arrive': for (const p of sim.team) for (let i = 0; i < 3; i++) fx.dust(p.x, p.z); if (!quiet) { say(STOP[sim.place].name, STOP[sim.place].line, 2.6); sound.arrive() } break
       case 'swing': swing.set(e.id, 0.0001); break
       case 'bite':
         fx.blood(e.x, e.z, Math.random() - 0.5, Math.random() - 0.5, 6)
@@ -356,9 +357,13 @@ function play(): void {
       case 'rescue': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0x4fb2ff, 2.2); fx.spark(p.x, 1, p.z, 0x8fd0ff, 14) } say(`${CAST[e.cls].name}, ${CAST[e.cls].gun.toLowerCase()}`, CAST[e.cls].joins[e.id % CAST[e.cls].joins.length]!, 2.4); if (!quiet) sound.rescue(e.n); break }
       case 'item': { const L = sim.leader; fx.spark(L.x, 0.8, L.z, e.kind === 'med' ? 0xffffff : 0x4fc3ff, e.kind === 'med' ? 12 : 3); if (!quiet) { if (e.kind === 'med') sound.heal(); else sound.item() } if (e.kind === 'med') note('Everyone patched up', 1.2); break }
       case 'level': { const L = sim.leader; fx.ring(L.x, L.z, 0x9fdcff, 3.2); if (quiet) sim.pick(e.level % 3); else { sound.level(); hands.drop(); padHeld = true; cards.show(sim.offer!, sim.taken) } break }
-      case 'perk': for (const p of sim.team) { fx.ring(p.x, p.z, 0x9fdcff, 1.6); fx.spark(p.x, 1, p.z, 0x9fdcff, 6) } if (!quiet) sound.heal(); break
+      case 'perk': for (const p of sim.team) { fx.ring(p.x, p.z, 0x9fdcff, 1.6); fx.spark(p.x, 1, p.z, 0x9fdcff, 6) } if (!quiet) sound.pick(); break
       case 'heal': { const p = sim.team.find(q => q.id === e.id); if (p) fx.spark(p.x, 1.4, p.z, 0xffffff, 6); if (!quiet) sound.heal(); break }
-      case 'bus': if (!quiet) sound.horn(); note(e.state === 'coming' ? 'The bus is coming' : e.state === 'waiting' ? 'Get to the bus' : 'The bus is gone', 2.4, e.state === 'leaving'); break
+      case 'bus': if (!quiet) { if (e.state === 'waiting') sound.stopped(); else sound.horn() }
+        if (e.state !== 'leaving') note(e.state === 'coming' ? sim.missed ? 'Another bus is coming' : 'The bus is coming' : 'Get to the bus', 2.4)
+        else if (sim.last) note('That was the last one', 2.4, true)
+        else say('You missed the bus', sim.missed > 1 ? 'There is another. It waits even less' : 'There is another. It gets worse out here', 2.6, true)
+        break
       case 'end': finish(e.out); break
     }
   }
@@ -374,14 +379,14 @@ function play(): void {
     run.saved = saved
     const { rank, record } = board.save(run, sim.kills), day = daily ? board.saveToday(run) : 0
     // Whoever falls stays. Whoever was here before them only leaves once they have been laid to rest.
-    if (!daily) board.setCamp(sim.place, out ? (sim.rested === false ? last : null) : { plate, n: Math.max(1, sim.rescued), lead: sim.leader.cls })
-    if (out) sound.rescue(5)
+    if (!daily) board.setCamp(sim.place, out ? (sim.rested === false ? last : null) : { name, n: Math.max(1, sim.rescued), lead: sim.leader.cls })
+    if (out) sound.win()
     const el = $('end'), on = goesOn(), next = turn(), crew = sim.team.map(p => `<img alt="${CAST[p.cls].name}" src="${cards.small[p.cls] ?? ''}">`).join('')
     el.innerHTML = `<h2>${COUNT[saved]} made the bus</h2>${out ? `<div class="crew">${crew}</div>` : ''}
-      <div class="big">${sim.score.toLocaleString('en-US')}</div>${board.plateHtml({ plate }, daily ? `Number ${day} today` : rank ? `Number ${rank} on the board` : 'Not on the board')}
+      <div class="big">${sim.score.toLocaleString('en-US')}</div>${board.badgeHtml({ name }, daily ? `Number ${day} today` : rank ? `Number ${rank} on the board` : 'Not on the board')}
       ${board.roadHtml(run.road, on ? after(sim.place) : undefined)}
       <p class="sum">${record ? `<span class="record">Best ever at ${STOP[sim.place].name}</span>` : ''}<span><b>${sim.kills}</b> put down</span>${sim.best >= 5 ? `<span><b>${sim.best}</b> in a row</span>` : ''}<span><b>${sim.rescued}</b> found</span></p>
-      ${out ? '' : daily ? '' : `<p class="camp">${CAST[sim.leader.cls].name} gets back up. The next player at ${STOP[sim.place].name.replace('The', 'the')} meets them, with your plate on.</p>`}
+      ${out ? '' : daily ? '' : `<p class="camp">${CAST[sim.leader.cls].name} gets back up. The next player at ${STOP[sim.place].name.replace('The', 'the')} meets them, wearing your name.</p>`}
       <p class="again">${on ? 'Move to ride on' : daily ? 'Move to try it again' : `Move to play: ${STOP[next.place].name}, as ${CAST[next.lead].name}`}<i style="animation-duration:${LINGER}s"></i></p>`
     setTimeout(() => { if (endAt && !demo) { el.hidden = false; $('hud').hidden = true } }, out ? 350 : 1100)
   }
@@ -513,14 +518,14 @@ function play(): void {
       campMark.hidden = !!endAt || sim.rested === true || s.x < 0 || s.x > innerWidth || s.y < 60
       campMark.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%)`
     } else campMark.hidden = true
-    // The plate over the head of whoever wears it, or an arrow to where they are.
+    // The name over the head of whoever wears it, or an arrow to where they are.
     const n = sim.zeds.find(z => z.named === 'up')
     tag.hidden = tagMark.hidden = !n || !!endAt || demo
     if (n && !endAt && !demo) {
       const s = stage.toScreen(n.x, 2.35, n.z), on = s.x > 30 && s.x < innerWidth - 30 && s.y > 60 && s.y < innerHeight - 110
       tag.hidden = !on
       tag.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%)`
-      if (on) tagMark.hidden = true; else point(tagMark, n.x, n.z, last?.plate ?? '')
+      if (on) tagMark.hidden = true; else point(tagMark, n.x, n.z, last?.name ?? '')
       campMark.hidden = true
     }
     storm.step(sim.peril, dt)
@@ -558,11 +563,11 @@ function play(): void {
       bar!.style.transform = `scaleX(${Math.max(0, Math.min(1, ch.t / (RULES.chain * (1 + (sim.taken.streak ?? 0) * 0.4))))})`
     } else if (paidT <= 0 && box.className) box.className = ''
     ;($('power').firstElementChild as HTMLElement).style.width = `${sim.levelProgress * 100}%`
-    const b = sim.bus && !(sim.bus.state === 'leaving' && sim.t < RULES.busAt) ? sim.bus : null, left = b?.state === 'waiting' ? RULES.busLeaves - sim.t : RULES.busStop - sim.t, el = $('bus')
+    const b = sim.bus?.state === 'leaving' ? null : sim.bus, left = b?.state === 'waiting' ? sim.bell.leaves - sim.t : sim.bell.stop - sim.t, el = $('bus')
     el.classList.toggle('now', b?.state === 'waiting')
     el.hidden = !!sim.ride
-    el.firstElementChild!.textContent = b?.state === 'waiting' ? 'Bus leaves in' : b?.state === 'leaving' ? 'Bus' : 'Team bus in'
-    el.lastElementChild!.textContent = b?.state === 'leaving' ? 'gone' : `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, '0')}`
+    el.firstElementChild!.textContent = b?.state === 'waiting' ? 'Bus leaves in' : sim.last ? 'Last bus' : sim.missed ? 'Next bus in' : 'Team bus in'
+    el.lastElementChild!.textContent = sim.last && b?.state !== 'waiting' ? 'gone' : `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, '0')}`
     slots()
     noteT -= dt
     if (noteT <= 0) $('note').className = ''
@@ -602,11 +607,26 @@ function play(): void {
       if (clock - endAt > (demo ? 2.5 : LINGER) && !blink) { if (demo) attract(); else through(attract) }
     }
     if (!demo) {
-      sound.music(Math.min(1, sim.t / 100), !endAt)
       if (clock > groanAt && sim.zeds.length && !sim.ride) { const z = sim.zeds[Math.floor(Math.random() * sim.zeds.length)]!; sound.groan(z.kind, pan(z.x, z.z), Math.max(0.25, 1 - Math.hypot(z.x - L.x, z.z - L.z) / 16)); groanAt = clock + 0.5 + Math.random() * 1.6 }
-      if (clock > liveAt && !endAt) { liveAt = clock + 0.5; board.live(sim.score, sim.team.map(p => p.cls), plate, sim.place) }
+      if (clock > liveAt && !endAt) { liveAt = clock + 0.5; board.live(sim.score, sim.team.map(p => p.cls), name, sim.place) }
     }
     hud(dt)
+  }
+
+  let busWas = 0, walked = 0, whereWas = { x: 0, z: 0 }, callAt = 0
+  /** What the ears need to know, every frame, even while the cards are out. */
+  function hear(dt: number): void {
+    const L = sim.leader, b = sim.bus, playing = !demo && !endAt, danger = playing && !sim.ride && (!!sim.peril && !sim.peril.done || sim.zeds.some(z => isBoss(z.kind)))
+    sound.music({ heat: playing ? Math.min(1, sim.t / 100 + sim.missed * 0.12) : 0, danger, hush: !!sim.offer || !!pass, soft: !playing, on: demo || !endAt || clock - endAt > (sim.over === 'dead' ? 8 : 5), missed: playing ? sim.missed : 0 })
+    const v = b && dt > 0 ? Math.min(16, Math.abs(b.x - busWas) / dt) : 0
+    busWas = b?.x ?? 0
+    sound.bus(demo || !b ? null : sim.ride ? 6 : Math.hypot(b.x - L.x, b.z - L.z), b ? pan(b.x, b.z) : 0, sim.ride ? sim.ride.v : v)
+    if (!playing || sim.ride || frozen) return
+    walked += Math.min(1, Math.hypot(L.x - whereWas.x, L.z - whereWas.z))
+    whereWas = { x: L.x, z: L.z }
+    if (walked > 1.15) { walked = 0; const road = Math.abs(L.z - Math.round(L.z / 80) * 80) < 4.6; if (sim.place === 'shore' && depth(L.x, L.z) > 0.15) sound.splash(0); else sound.step(road ? 'road' : sim.place === 'shore' ? 'sand' : sim.place === 'snow' ? 'snow' : 'dirt', 0) }
+    const lost = sim.lost[0]
+    if (lost && clock > callAt && !sim.offer) { callAt = clock + 3.4; const far = Math.hypot(lost.x - L.x, lost.z - L.z); if (far > 4) sound.call(pan(lost.x, lost.z), far) }
   }
 
   // ---------- keep it smooth on a weak machine ----------
@@ -627,6 +647,7 @@ function play(): void {
     const dt = Math.min(0.1, ms / 1000)
     advance(dt)
     stage.render(sim.t, dt)
+    hear(dt)
   }
 
   // Everything that would stutter the first time it shows up shows up once, before anyone is looking.
@@ -648,8 +669,11 @@ function play(): void {
   Object.assign(window, { r9: {
     stage, fx, storm, sound, people, zeds, VIEW, hands, handOver, get sim() { return sim }, start, ride, attract, cards,
     freeze(on = true) { frozen = on },
+    /** One frame by hand, for a page nobody is looking at. */
+    tick(dt: number) { advance(dt); stage.render(sim.t, dt); hear(dt) },
+    get overAt() { return endAt },
     /** Straight to a place, with someone. */
-    at(place: Place, lead: Cls = 'pistol', more: Partial<Trip> = {}) { plate ||= board.newPlate(); run ??= { id: 'check', plate, score: 0, saved: 0, t: 0, at: 0, road: [], lead, streak: 0 }; enter({ ...trip(place, lead), ...more }, false) },
+    at(place: Place, lead: Cls = 'pistol', more: Partial<Trip> = {}) { name ||= board.newName(); run ??= { id: 'check', name, score: 0, saved: 0, t: 0, at: 0, road: [], lead, streak: 0 }; enter({ ...trip(place, lead), ...more }, false) },
     skip(seconds: number, drive = true) {
       const was = demo
       for (let i = 0; i < seconds * 60 && sim.over === 'no'; i++) {

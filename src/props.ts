@@ -4,6 +4,7 @@ import { Build } from './geo'
 import { paintMaterial, thingMaterial } from './look'
 import { CHUNK, type Chunk, depth, place, type Prop, rng } from './map'
 import type { Place } from './places'
+import { MARKED, Marks, sign } from './marks'
 import { model, type ModelName } from './models'
 
 /** How each model takes the light, and how many can be around at once. */
@@ -28,6 +29,7 @@ export class Scenery {
   readonly group = new THREE.Group()
   private sets = new Map<ModelName, { mesh: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; max: number }>()
   private shade: THREE.InstancedMesh
+  private marks = new Marks()
   private n = new Map<ModelName, number>()
 
   constructor() {
@@ -43,7 +45,7 @@ export class Scenery {
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), shadeMaterial(), 420)
     this.shade.frustumCulled = false
     this.shade.renderOrder = 1
-    this.group.add(this.shade)
+    this.group.add(this.shade, this.marks.group)
   }
 
   /** `size` scales, `hue` turns, `sat` fades, `val` dims. */
@@ -55,6 +57,7 @@ export class Scenery {
     s.mesh.setMatrixAt(i, m)
     s.tint.setXYZ(i, hue, sat, val)
     this.n.set(name, i + 1)
+    if (MARKED.has(name) && p.seed % 3 === 0) this.marks.thing(name, m)
     // Things press on the ground: a soft dark patch where they meet it.
     const g = model(name), at = this.n.get('heap') ?? 0
     if (at >= 420) return
@@ -104,7 +107,9 @@ export class Scenery {
 
   show(chunks: Chunk[]): void {
     this.n.clear()
-    for (const c of chunks) for (const p of c.props) this.prop(p)
+    this.marks.begin()
+    for (const c of chunks) { for (const p of c.props) this.prop(p); this.marks.ground(c, place()) }
+    this.marks.end()
     for (const [name, s] of this.sets) { s.mesh.count = this.n.get(name) ?? 0; s.mesh.visible = s.mesh.count > 0; s.mesh.instanceMatrix.needsUpdate = s.tint.needsUpdate = true }
     this.shade.count = this.n.get('heap') ?? 0
     this.shade.instanceMatrix.needsUpdate = true
@@ -162,12 +167,13 @@ export function busModel(): { root: THREE.Group; body: THREE.Mesh; top: number }
 }
 
 /** A truck full of fuel, and nobody at the wheel. */
-export const tankerModel = (): THREE.Mesh => single('tanker', { rough: 0.5, metal: 0.1 })
+export function tankerModel(): THREE.Mesh { const m = single('tanker', { rough: 0.5, metal: 0.1 }); sign('tanker', m); return m }
 
 /** What falls from the sky once a stop. */
 export function supplyModel(): THREE.Group {
   const root = new THREE.Group(), box = single('crate', {})
   box.scale.setScalar(1.12)
+  sign('crate', box)
   const flag = new THREE.Mesh(new Build(8).cyl(0.025, 0.025, 1.9, 0x8d8a82, 0.45, 1.4, 0).box(0.72, 0.42, 0.03, 0xff8a1f, 0.83, 2.1, 0, { glow: 0.55 }).geometry(), paintMaterial())
   flag.castShadow = true
   root.add(box, flag)

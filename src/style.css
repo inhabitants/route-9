@@ -44,9 +44,10 @@ kbd{display:inline-block;min-width:36px;padding:6px 0 7px;margin:0 2px;border-ra
 ol{list-style:none;padding:0}
 #top3{display:flex;gap:14px}
 .foot{position:absolute;left:26px;right:26px;bottom:max(24px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;gap:14px}
-.plate{display:inline-flex;flex-direction:column;align-items:center;min-width:132px;padding:4px 12px 5px;border-radius:9px;background:#e9e4d4;color:#173a63;border:3px solid #173a63;line-height:1}
-.plate small{font-size:13px;font-weight:600;color:#9c3a26}
-.plate b{font-size:31px;font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.badge{display:inline-flex;flex-direction:column;align-items:center;min-width:136px;padding:0 12px 6px;border-radius:9px;background:#fffdf6;color:var(--ink,#1c2a3a);border:3px solid #1763b8;line-height:1.05;overflow:hidden;white-space:nowrap}
+.badge i{align-self:stretch;margin:0 -12px 4px;padding:1px 0 3px;background:#1763b8;color:#fffdf6;font-size:13px;font-weight:600;font-style:normal;text-align:center;text-transform:uppercase;letter-spacing:.06em}
+.badge b{font-size:28px;font-weight:700}
+.badge small{font-size:14px;font-weight:600;color:#9c3a26}
 #cards{background:var(--veil);color:var(--text);gap:min(3.4vh,26px);z-index:2}
 #cards h2{font-size:clamp(34px,7vmin,60px);font-weight:800;line-height:1}
 .hand{display:flex;gap:clamp(10px,1.8vw,22px);justify-content:center;width:100%}
@@ -115,7 +116,7 @@ ol{list-style:none;padding:0}
 #board .rows{display:grid;align-content:start;gap:1.1vh}
 #board li{display:grid;grid-template-columns:1em auto auto 1fr auto;align-items:center;gap:1.5vw;font-size:4.6vh;font-variant-numeric:tabular-nums}
 #board li.empty{display:block}
-#board .plate b{font-size:3.7vh}#board li .plate small{display:none}
+#board .badge b{font-size:3.5vh}#board li .badge small,#board li .badge i{display:none}
 #board li em{display:flex;gap:.5vw}
 #board li em svg{display:block;width:4.2vh;height:4.2vh}
 #board li em .fell{opacity:.45}
@@ -132,7 +133,7 @@ ol{list-style:none;padding:0}
 #now{display:flex;align-items:center;gap:1vw}
 #now svg{width:5vh;height:5vh}
 @media(max-width:640px){#score{font-size:32px;top:14px}#chain{top:50px}#chain b{font-size:26px}#chain span{font-size:16px}#who{font-size:19px}.foot{flex-direction:column;align-items:center}#who img{width:60px;height:60px}#who b{font-size:23px}#end{gap:10px}.way{gap:12px}.way li{min-width:76px}.way li+li::before{right:calc(50% + 26px);width:calc(100% - 40px);top:19px}.way svg{width:42px;height:42px}.way b{font-size:21px}.way small{font-size:15px}#end .sum{font-size:21px;gap:6px 16px}#end .camp{font-size:19px}#bus{top:14px;padding:3px 10px 4px;font-size:15px}#bus b{font-size:22px}#sign{top:auto;bottom:4px;right:10px;font-size:15px}
- .slot{width:62px;height:44px;padding:4px 7px 7px}.slot span{font-size:14px}.slot i{height:6px}#squad{gap:5px}.go .keys{display:none}.touch{display:inline}.plate{min-width:98px;padding:3px 8px}.plate b{font-size:23px}#top3{gap:8px}.foot{bottom:30px}#low{bottom:30px}}
+ .slot{width:62px;height:44px;padding:4px 7px 7px}.slot span{font-size:14px}.slot i{height:6px}#squad{gap:5px}.go .keys{display:none}.touch{display:inline}.badge{min-width:98px;padding:0 8px 4px}.badge i{margin:0 -8px 2px;font-size:11px}.badge b{font-size:21px}#top3{gap:8px}.foot{bottom:30px}#low{bottom:30px}}
 @media(max-width:640px){#cards{padding:14px}.hand{flex-direction:column;gap:10px}.hand button{flex:none;display:grid;grid-template-columns:118px 1fr;grid-template-rows:auto auto 1fr auto;padding:0 0 10px;min-height:128px;transform:none}.hand .art{grid-row:1/5;height:calc(100% + 10px);aspect-ratio:auto;margin:0}.hand small{padding-top:9px}.hand small,.hand strong,.hand em,.had{padding-left:12px;padding-right:10px}.hand strong{font-size:25px}.hand em{font-size:18px;margin:3px 0 8px}}
 @media(max-height:560px) and (min-width:641px){.hand .art{aspect-ratio:2/1}.hand em{font-size:17px}.hand strong{font-size:25px}}
 @media(prefers-reduced-motion:reduce){.go,#board li.new{animation:none}}
@@ -158,10 +159,10 @@ body:has(#cards:not([hidden])) #note { visibility: hidden }
 @media(hover:none){#daily kbd{display:none}}
 @media(min-width:641px) and (max-width:1120px){#top3 li:nth-child(n+3){display:none}}
 
-/* Whoever wears the plate. */
+/* Whoever wears the name. */
 .mark.who{color:var(--red)}
-.mark.tag .plate{min-width:0;padding:2px 9px 3px;border-color:var(--red);transform:scale(.86);transform-origin:50% 100%}
-.mark.tag .plate b{font-size:25px;color:#173a63}
+.mark.tag .badge{min-width:0;padding:2px 9px 3px;border-color:var(--red);transform:scale(.86);transform-origin:50% 100%}
+.mark.tag .badge b{font-size:24px;color:#1c2a3a}.mark.tag .badge i{display:none}
 
 /* A card for two. */
 .hand .rare{background:#fff1d6}

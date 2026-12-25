@@ -141,3 +141,19 @@ Bots at the end of the day (24 runs each):
 - **Cost:** 4 to 5 ms a frame at 1280x720, in the middle of each disaster and on the bus ride.
 
 **Not known yet:** how it runs on a real tablet or phone, how the new sounds sound to a person, and whether people do pass the tablet on.
+
+## 25 December 2026, later: a name you can say, another bus, and a band
+
+- **Where:** Claude Code again, still no JetBrains tool.
+- **What the person directing said:** the name should be easier to read and not look like a licence plate. Missing the bus should not be the end: another one can come, and it only gets harder. And the game needs music and better sound effects.
+- **Names:** two words that can be said out loud, like Lucky Coyote, on a "Hello, I am" sticker. It is on the screen at the end, on the board, and on the chest of whoever gets back up.
+- **The next bus:** always 18 seconds after the last one left. The first waits 44 seconds at the stop, the next one 19, then 16, 13 and 11, and the dead come 15% stronger for every bus missed. At an event the second bus is the last, so the queue still moves.
+- **Sound, thrown away and made again.** The old one was a handful of oscillators. Now a plucked string, drums, a throat and a spring echo are each worked out in code and cooked beside the game while the page opens. There is no audio file and nothing borrowed, except eleven notes of rhythm and tune from Chopin's funeral march, 1839, when everybody falls.
+- **Three songs,** one for each stop, written as notes. They get fuller as the minutes pass, turn when a boss or a disaster shows up, go behind a door while the cards are out, and slow down like a tape when it is over.
+- **Things you can now hear:** ten different weapons, feet on dirt, road, sand and snow, a voice for each of the thirteen kinds of dead, the engine, brakes and door of the bus, and a whistle from anyone lost nearby.
+- **How it was checked without ears:** by measuring loudness, tuning (every string within 8 cents) and balance, and by asking a model that listens to describe recordings without being told what they were. The first songs came back as "chiptune", 4 out of 10. The last ones, recorded in the middle of a real run, as an instrumental rock band with gunfire, 7 to 8. It is a hint, not a verdict: the same model could not tell a win from a loss in five-second clips.
+
+- **Difficulty:** bots that let the first bus go catch a later one in 57% to 71% of runs, depending on skill, and their median run is 162 to 172 seconds. Runs that catch the first bus are as hard and as long as before.
+- **Cost:** 3 ms a frame at 1024x768 with the sound on. The sounds are ready 9 to 15 seconds after the page opens, on a busy machine, the first ones first, and take about 35 MB of memory.
+
+**Not known yet:** how any of it sounds to a person, on headphones or on a tablet at a noisy stand.

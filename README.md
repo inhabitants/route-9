@@ -10,15 +10,17 @@ Second version, 25 December 2026. The name is provisional.
 - **Stand still and the squad fires at full speed.** On the move it fires at half.
 - **Blue smoke** is somebody alive. Reach them and they join, up to five. There are ten people, each with their own weapon, and a different one leads each run.
 - **A streak** grows with every kill and pays up to four times the points. A bite ends it and pays it flat.
+- **Somebody whistles** when they are lost nearby. The closer you are, the louder it gets.
 - **Orange** marks a supply drop: reach the crate for an extra upgrade.
 - **When whoever drives goes down, the wheel changes hands.** The game stops and shows who is next. Give the screen to the person beside you, or keep driving.
-- **Whoever fell last at this stop is still out here,** back on their feet and wearing that player's licence plate. Lay them to rest for 250 points.
+- **Whoever fell last at this stop is still out here,** back on their feet, with that player's name on their chest. Lay them to rest for 250 points.
 - **Once a stop, something big comes through,** and the ground turns red where it will pass. A fuel truck with no driver, a wave, an avalanche. It takes the dead too, so lead them into it.
 - **Some upgrades belong to two people** and work while both are standing. Some only work at one stop.
 - **The bus** stops at 1:41 and leaves at 2:25. Every person aboard is worth 250 points.
+- **Miss it and another one comes** 18 seconds later, as many times as it takes. Each one waits less than the last, down to 11 seconds, and every bus you miss makes the dead stronger. At an event (`?booth`) the second bus is the last.
 - **M** mutes.
 
-A stop lasts two and a half minutes at most and has its own score. Riding on is optional, and the points add up. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
+A stop lasts two and a half minutes if you catch the first bus, and has its own score. Riding on is optional, and the points add up. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
 
 **Today's road** (the blue sign on the opening screen, or T) starts at the same stop, with the same driver and the same people out there, for everyone until midnight. It has its own scoreboard.
 
@@ -35,7 +37,7 @@ A stop lasts two and a half minutes at most and has its own score. Riding on is 
 - `?today` plays nothing but today's road, for a one-day contest.
 - `?stop=meadow`, `shore` or `snow` and `?lead=pistol` (or any other weapon) fix the place and the leader.
 - Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop, the best on today's road and the day's totals. It works offline.
-- Nobody types a name: each run gets a licence plate. Scores stay in that browser's local storage.
+- Nobody types a name: each run gets one that is easy to read out loud, like Lucky Coyote, on a "Hello, I am" sticker. Scores stay in that browser's local storage.
 
 ## Run it
 
@@ -44,9 +46,10 @@ npm install
 npm run dev      # http://localhost:5308
 npm run build    # one self-contained dist/index.html
 npm run check    # bots play every stop, every leader and whole trips, and print how hard it is
+sh check/listen.sh band shore    # writes a song to .shots/sound as a wav, with its loudness and tuning
 ```
 
-Built with three.js, TypeScript and Vite. The people, the dead and the heavy props are 3D models generated in Tripo from our own pictures (see `models/README.md`). Signs, grass, effects and every sound are made in code. The typeface is Barlow Condensed (SIL Open Font License).
+Built with three.js, TypeScript and Vite. The people, the dead and the heavy props are 3D models generated in Tripo from our own pictures (see `models/README.md`). Signs, grass, effects, the three songs and every sound are made in code: there is no audio file in this project. The typeface is Barlow Condensed (SIL Open Font License).
 
 ## Where things are
 
@@ -63,9 +66,12 @@ Built with three.js, TypeScript and Vite. The people, the dead and the heavy pro
 | `src/models.ts`, `src/pack/` | The 3D models, packed small |
 | `src/cast.ts` | The ten people: walk, voice, how they hold a weapon |
 | `src/perks.ts`, `src/cards.ts` | The pause with three upgrades: rules, then screen |
-| `src/board.ts` | Scores, plates, the board on the second monitor |
+| `src/board.ts` | Scores, names, the board on the second monitor |
 | `src/fx.ts` | Blood, fire, sparks, splashes, footprints |
-| `src/sound.ts` | Every sound, synthesised |
+| `src/marks.ts` | What people left written on things |
+| `src/sound.ts` | Plays everything: distance, side, what goes first, how the music follows the trouble |
+| `src/audio/` | Where the sound is made: the strings and drums (`band.ts`), the songs as notes (`score.ts`), guns, feet and the dead (`sfx.ts`). It is cooked beside the game while the page opens |
 | `check/bots.ts` | The difficulty check |
+| `check/listen.ts` | The sound check |
 
 MIT licence. Not affiliated with any team or company.
