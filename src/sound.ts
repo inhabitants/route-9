@@ -5,6 +5,7 @@ import { bar, FIVE, type Mood, type Note, SONGS, sting, type Sting } from './aud
 import { GUNS, MIX } from './audio/sfx'
 import type { Dish, Order } from './audio/worker'
 import Kitchen from './audio/worker?worker&inline'
+import { read, write } from './keep'
 import type { Place } from './places'
 import type { PerilKind } from './peril'
 import { type Cls, isBoss, type ZKind } from './sim'
@@ -12,6 +13,11 @@ import { type Cls, isBoss, type ZKind } from './sim'
 const LOUD = 0.9
 /** How loud the band plays in each place, so that a shot is always on top of it. */
 const BANDSTAND: Record<Place, number> = { meadow: 0.38, shore: 0.33, snow: 0.43 }
+/** What the menu can turn up and down, from 0 to 10: everything, the band, and all the rest. */
+export type Level = 'all' | 'song' | 'fx'
+const LEVELS = 'route9.sound'
+/** Ears count in steps, not in volts. */
+const knob = (v: number) => (v / 10) ** 2
 interface Voice { src: AudioBufferSourceNode; g: GainNode; end: number }
 interface Loop { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode; p: StereoPannerNode }
 
@@ -21,6 +27,11 @@ export class Sound {
   /** The last thing before the speakers: nothing gets past it hard. */
   private lid!: WaveShaperNode
   private fx!: GainNode
+  /** The short tunes that say something happened: as loud as the effects, in the room of the band. */
+  private cue!: GainNode
+  /** Everything that holds a note out there: the wind, the engine, the wave. Shut while the road waits. */
+  private world!: GainNode
+  private band!: GainNode
   private song!: GainNode
   private veil!: BiquadFilterNode
   private hills!: ConvolverNode
@@ -37,6 +48,8 @@ export class Sound {
   private where: Place = 'meadow'
   private ear: AnalyserNode | null = null
   muted = false
+  readonly levels: Record<Level, number> = { all: 10, song: 10, fx: 10, ...read<Partial<Record<Level, number>>>(LEVELS, {}) }
+  private frozen = false
 
   constructor() {
     // Two cooks, from the moment the page opens. By the time somebody touches the screen most of it is ready.
@@ -74,14 +87,17 @@ export class Sound {
     const trim = gain(0.5, this.lid) // the curve reads from -2 to 2
     comp.connect(trim)
     this.lid.connect(ac.destination)
-    this.out = gain(this.muted ? 0 : LOUD, comp)
-    this.fx = gain(1.28, this.out)
+    this.out = gain(this.loud, comp)
+    this.fx = gain(1.28 * knob(this.levels.fx), this.out)
+    this.cue = gain(1.28, this.out)
+    this.world = gain(this.frozen ? 0 : 1, this.fx)
+    this.band = gain(knob(this.levels.song), this.out)
     this.veil = ac.createBiquadFilter()
     this.veil.type = 'lowpass'; this.veil.frequency.value = 16000; this.veil.Q.value = 0.5
-    this.veil.connect(this.out)
+    this.veil.connect(this.band)
     this.song = gain(BANDSTAND[this.where], this.veil)
     const echo = (to: AudioNode) => { const c = ac.createConvolver(); c.normalize = false; c.connect(to); return c }
-    this.hills = echo(this.fx); this.wood = echo(this.veil); this.drip = echo(this.veil)
+    this.hills = echo(this.fx); this.world.connect(gain(0.2, this.hills)); this.wood = echo(this.veil); this.drip = echo(this.veil)
     for (const d of this.raw.splice(0)) this.shelve(d)
     this.next = ac.currentTime + 0.08
     this.birdAt = ac.currentTime + 6
@@ -96,13 +112,27 @@ export class Sound {
     return { state: this.ac.state, peak: d.reduce((a, v) => Math.max(a, Math.abs(v)), 0), rms: Math.sqrt(d.reduce((a, v) => a + v * v, 0) / d.length), pots: [...this.pots.values()].reduce((a, l) => a + l.filter(Boolean).length, 0), voices: this.playing.length }
   }
 
-  toggle(): boolean { this.muted = !this.muted; if (this.ac) this.out.gain.setTargetAtTime(this.muted ? 0 : LOUD, this.ac.currentTime, 0.02); return this.muted }
+  private get loud(): number { return this.muted ? 0 : LOUD * knob(this.levels.all) }
+  toggle(): boolean { this.muted = !this.muted; this.mix(); return this.muted }
+  set(k: Level, v: number): void { this.levels[k] = v; if (k === 'all') this.muted = false; write(LEVELS, this.levels); this.mix() }
+  private mix(): void {
+    const t = this.ac?.currentTime
+    if (t === undefined) return
+    const to = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, t, 0.02)
+    to(this.out, this.loud); to(this.fx, 1.28 * knob(this.levels.fx)); to(this.band, knob(this.levels.song))
+    for (const [key, g] of this.seats) if (key.startsWith('sting')) to(g, SEATS[key.slice(5) as Inst][0] * knob(this.levels.fx))
+  }
+  /** The road stands still: the band goes on behind the wall, and whatever is out there holds its breath. */
+  freeze(on: boolean): void { this.frozen = on; if (this.ac) this.world.gain.setTargetAtTime(on ? 0 : 1, this.ac.currentTime, 0.06) }
+  /** Two sounds for the menu: a step from line to line, and one shot to set the effects by. */
+  tick(): void { this.play('card', 0, 0.6, { here: true }) }
+  sample(): void { this.play(GUNS.pistol, 0, 1, { here: true }) }
 
   // ---------- effects ----------
   /** One of the takes, never the same twice in a row, a little higher or lower each time. */
-  private play(name: string, pan = 0, vol = 1, o: { rate?: number; at?: number; wide?: number } = {}): void {
+  private play(name: string, pan = 0, vol = 1, o: { rate?: number; at?: number; wide?: number; /** Even while the road stands still. */ here?: true } = {}): void {
     const ac = this.ac, l = this.pots.get(name), m = MIX[name]
-    if (!ac || !l || !m || this.muted) return
+    if (!ac || !l || !m || this.muted || this.frozen && !o.here) return
     const t = ac.currentTime + (o.at ?? 0), [g0, hills, again] = m, v = g0 * vol
     if (t - (this.lastAt.get(name) ?? -9) < again) return
     this.playing = this.playing.filter(q => q.end > ac.currentTime)
@@ -185,8 +215,7 @@ export class Sound {
     if (was || !ac || !b) return was ?? null
     const src = ac.createBufferSource(), g = ac.createGain(), f = ac.createBiquadFilter(), p = ac.createStereoPanner()
     src.buffer = b; src.loop = true; g.gain.value = 0; f.type = 'lowpass'; f.frequency.value = 12000
-    src.connect(f).connect(g).connect(p).connect(this.fx)
-    const w = ac.createGain(); w.gain.value = 0.2; p.connect(w).connect(this.hills)
+    src.connect(f).connect(g).connect(p).connect(this.world)
     src.start(0, Math.random() * b.duration)
     const l = { src, g, f, p }
     this.loops.set(name, l)
@@ -237,8 +266,8 @@ export class Sound {
   private seat(i: Inst, set: 'song' | 'sting'): GainNode {
     const key = set + i, was = this.seats.get(key)
     if (was) return was
-    const ac = this.ac!, [v, pan, wet] = SEATS[i], g = ac.createGain(), p = ac.createStereoPanner(), to = set === 'song' ? this.song : this.fx
-    g.gain.value = v; p.pan.value = pan
+    const ac = this.ac!, [v, pan, wet] = SEATS[i], g = ac.createGain(), p = ac.createStereoPanner(), to = set === 'song' ? this.song : this.cue
+    g.gain.value = set === 'song' ? v : v * knob(this.levels.fx); p.pan.value = pan
     g.connect(p).connect(to)
     for (const [k, c] of [[ROOM, this.wood], [wet, this.drip]] as const) if (k) { const w = ac.createGain(); w.gain.value = k * (set === 'song' ? 0.44 : 0.9); g.connect(w).connect(c) }
     this.seats.set(key, g)

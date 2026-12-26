@@ -38,7 +38,6 @@ section{position:fixed;inset:0;display:flex;flex-direction:column;align-items:ce
 #intro h1 svg{height:1.02em;width:auto}
 #intro h1 text{font:800 62px 'Barlow Condensed',sans-serif;fill:var(--paper)}
 .how{font-size:clamp(26px,5vmin,40px);margin-top:14px}
-.pair{font-size:clamp(18px,3vmin,24px);margin-top:6px}
 .go{display:flex;align-items:center;gap:14px;margin-top:20px;font-size:22px;animation:breathe 1.5s ease-in-out infinite alternate}
 kbd{display:inline-block;min-width:36px;padding:6px 0 7px;margin:0 2px;border-radius:6px;background:var(--ink);color:var(--paper);font:700 21px 'Barlow Condensed',sans-serif;border-bottom:4px solid #000}
 @keyframes breathe{to{transform:scale(1.045)}}
@@ -76,7 +75,7 @@ ol{list-style:none;padding:0}
 #end .big{font-size:clamp(58px,12vmin,104px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1;color:var(--blue)}
 #end .camp{font-size:22px;max-width:26em;color:var(--soft);text-wrap:balance}
 #end .again{font-size:22px;margin-top:8px}
-#sign{position:fixed;right:max(20px,env(safe-area-inset-right));top:20px;color:var(--text);text-decoration:none;font-size:20px;font-weight:500;text-shadow:0 0 10px var(--halo),0 0 4px var(--halo)}
+#sign{position:fixed;right:calc(max(20px,env(safe-area-inset-right)) + 54px);top:24px;color:var(--text);text-decoration:none;font-size:20px;font-weight:500;text-shadow:0 0 10px var(--halo),0 0 4px var(--halo)}
 #sign b{font-weight:700}
 #chain{position:absolute;left:max(24px,env(safe-area-inset-left));top:64px;display:grid;grid-template-columns:auto auto;align-items:baseline;gap:0 9px;color:var(--text);text-shadow:0 0 12px var(--halo),0 0 4px var(--halo);opacity:0;transition:opacity .3s}
 #chain.on{opacity:1;transition-duration:.05s}
@@ -143,7 +142,7 @@ ol{list-style:none;padding:0}
  .slot{width:62px;height:44px;padding:4px 7px 7px}.slot span{font-size:14px}.slot i{height:6px}#squad{gap:5px}.keys{display:none}.touch{display:inline}.badge{min-width:98px;padding:0 8px 4px}.badge i{margin:0 -8px 2px;font-size:11px}.badge b{font-size:21px}#top3{gap:8px}.foot{bottom:30px}#low{bottom:30px}}
 @media(max-width:640px){#cards{padding:14px}.hand{flex-direction:column;gap:10px}.hand button{flex:none;display:grid;grid-template-columns:118px 1fr;grid-template-rows:auto auto 1fr auto;padding:0 0 10px;min-height:128px;transform:none}.hand .art{grid-row:1/5;height:calc(100% + 10px);aspect-ratio:auto;margin:0}.hand small{padding-top:9px}.hand small,.hand strong,.hand em,.had{padding-left:12px;padding-right:10px}.hand strong{font-size:25px}.hand em{font-size:18px;margin:3px 0 8px}}
 @media(max-height:560px) and (min-width:641px){.hand .art{aspect-ratio:2/1}.hand em{font-size:17px}.hand strong{font-size:25px}}
-@media(max-height:480px){#intro{padding-top:14px}.how{margin-top:4px}.pair{margin-top:0}.go{margin-top:8px}}
+@media(max-height:480px){#intro{padding-top:14px}.how{margin-top:4px}.go{margin-top:6px}#top3 li:nth-child(n+2){display:none}}
 @media(max-height:480px){#end{gap:5px;padding:8px}#end>*{flex-shrink:0}#end h2{font-size:32px}#end .big{font-size:42px}.crew img{width:40px;height:40px;border-radius:9px}.crew>div{align-items:flex-end}.crew>div span{flex-basis:auto;font-size:15px}.crew>div img{width:30px;height:30px}#end .badge b{font-size:20px}.way{margin-top:2px}.way svg{width:32px;height:32px;padding:6px}.way li+li::before{top:14px;right:calc(50% + 22px);width:calc(100% + clamp(16px,4vw,46px) - 44px)}.way b{font-size:18px;margin-top:2px}.way small{font-size:14px}#end .sum{font-size:15px}#end .sum b{font-size:21px}#end .camp{font-size:15px;max-width:none}#end .again{font-size:18px;margin-top:0;padding-bottom:8px}}
 @media(prefers-reduced-motion:reduce){.go,#board li.new{animation:none}}
 
@@ -198,3 +197,63 @@ body:has(#cards:not([hidden])) #note { visibility: hidden }
 .hand .art.two{display:flex}
 .hand .art.two img{width:50%;height:100%}
 .hand .art.two img+img{border-left:4px solid #fff1d6}
+
+/* The two rings on the ground, small: wherever they are, two can play. */
+.pairs{display:inline-flex}
+.pairs i{width:20px;height:20px;border-radius:50%;border:5px solid var(--sky)}
+.pairs i+i{margin-left:-6px;border-color:var(--pink)}
+#pair{display:flex;align-items:center;gap:9px;margin-top:14px;padding:6px 16px 8px 12px;border:0;border-radius:22px;background:#fffaf0e0;color:var(--ink);font:inherit;font-size:21px;font-weight:700;cursor:pointer;pointer-events:auto;touch-action:manipulation}
+#pair:hover,#pair:focus-visible{outline:3px solid var(--blue)}
+
+/* The way to the menu for whoever has no keys. */
+#pause{position:fixed;right:max(16px,env(safe-area-inset-right));top:13px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:50%;background:#fffaf0c0;cursor:pointer;touch-action:manipulation}
+#pause i{width:6px;height:18px;border-radius:2px;background:var(--ink)}
+#pause:hover,#pause:focus-visible{outline:3px solid var(--blue)}
+#pause[hidden],body.paused #pause{display:none}
+
+/* The pause: a sign on the side of the road, with its exit. */
+#menu{z-index:2;background:var(--veil);pointer-events:auto;padding:14px}
+.sign{width:min(100%,440px);max-height:100%;overflow:auto;touch-action:pan-y;padding:20px 22px 22px;border:5px solid var(--paper);outline:6px solid var(--blue);border-radius:22px;background:var(--blue);color:var(--paper);text-align:left;font-size:25px}
+.sign.two,.sign.best{width:min(100%,680px)}
+.sign h2{padding:0 12px 10px;font-size:46px;font-weight:800;line-height:1}
+.sign button,.sign label{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:46px;padding:5px 12px 7px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;font-weight:700;text-align:left}
+.sign button{cursor:pointer;touch-action:manipulation}
+.sign button>svg{width:26px;height:26px;fill:currentColor}
+.sign button:focus{outline:0}
+.sign .pick{background:var(--paper);color:var(--blue)}
+.sign button b{margin-left:14px;font-weight:600;opacity:.6}
+.sign button b.now{font-weight:800;opacity:1;border-bottom:4px solid}
+.sign .exit{margin-top:10px;background:#ffc526;color:var(--ink)}
+.sign .exit.pick{background:#ffc526;color:var(--ink);outline:4px solid var(--paper)}
+.sign input{appearance:none;-webkit-appearance:none;width:52%;height:34px;margin:0;background:none;color:inherit;cursor:pointer;touch-action:none}
+.sign input:focus{outline:0}
+.sign input::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:linear-gradient(90deg,currentColor var(--v),#8fb4dd80 var(--v))}
+.sign input::-moz-range-track{height:10px;border-radius:5px;background:linear-gradient(90deg,currentColor var(--v),#8fb4dd80 var(--v))}
+.sign input::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-7px;border-radius:50%;background:currentColor;border:0}
+.sign input::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:currentColor;border:0}
+.hands{display:flex;gap:12px}
+.hands p{flex:1;display:grid;justify-items:center;gap:10px;padding:12px 10px 16px;border-radius:12px;background:var(--sky);color:var(--ink);font-weight:700}
+.hands .two{background:var(--pink)}
+.caps{display:grid;grid-template-columns:repeat(3,auto);gap:4px}
+.caps kbd{display:grid;place-items:center;width:42px;height:42px;margin:0;padding:0 0 2px;font-size:23px}
+.caps kbd:first-child{grid-column:1/4;justify-self:center}
+.caps svg{width:20px;height:20px;fill:var(--paper)}
+.ring{display:block;width:84px;height:84px;padding:21px;border:4px solid var(--ink);border-radius:50%}
+.ring i{display:block;width:34px;height:34px;border-radius:50%;background:var(--ink)}
+.sign .also{padding:12px 12px 0;font-size:21px}
+.sign ul{margin:10px 0 12px;padding:10px 12px 0 30px;border-top:3px solid #ffffff59;font-size:20px;font-weight:500;line-height:1.2}
+.sign li+li{margin-top:5px}
+.sign.two button,.sign.best button{justify-content:center}
+.lists{display:flex;gap:26px;padding:0 12px 14px}
+.lists>div{flex:1;min-width:0}
+.lists h3{padding-bottom:6px;margin-bottom:6px;border-bottom:3px solid #ffffff59;font-size:21px;font-weight:600}
+.lists p{font-size:20px;font-weight:500}
+.sign ol li{display:grid;grid-template-columns:1em 32px 1fr auto;align-items:center;gap:9px;margin-top:5px;font-size:21px;font-variant-numeric:tabular-nums}
+.sign ol img{display:block;width:32px;height:32px;border-radius:6px}
+.sign ol b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sign ol em{font-style:normal}
+.sign sup{margin-left:3px;font-size:.6em;line-height:0}
+body.paused #end *,body.paused .pop,body.paused .go{animation-play-state:paused!important}
+@media(max-width:640px){#pause{right:8px;top:8px;width:40px;height:40px}.sign{padding:16px 12px}.sign h2{font-size:38px}.lists{flex-direction:column;gap:12px}.hands p{padding:10px 6px 12px}.sign ul{font-size:19px}}
+@media(max-height:480px){#pair{position:absolute;left:max(16px,env(safe-area-inset-left));top:13px;margin:0}}
+@media(max-height:560px){.sign{padding:10px 12px;font-size:21px}.sign h2{font-size:30px;padding-bottom:4px}.sign.list{width:min(100%,720px);display:grid;grid-template-columns:1fr 1fr;gap:0 18px}.sign.list h2{grid-column:1/3}.sign button,.sign label{min-height:42px}.sign ul{font-size:17px;margin:6px 0;padding-top:6px}.sign li+li{margin-top:2px}.sign .also{font-size:18px;padding-top:6px}.caps kbd{width:32px;height:32px;font-size:18px}.hands p{grid-template-columns:auto auto;align-items:center;justify-content:center;gap:14px;padding:6px}.ring{width:52px;height:52px;padding:11px}.ring i{width:22px;height:22px}.sign ol li{margin-top:2px;font-size:18px}.sign ol img{width:24px;height:24px}}

@@ -1,6 +1,7 @@
 // The living and the dead: a sculpted body each, eleven bones, and guns that are real things in real hands.
 import * as THREE from 'three'
 import { CAST } from './cast'
+import { t as say } from './words'
 import { Build } from './geo'
 import { bodyLook, bodyMaterial, paintMaterial, thingMaterial } from './look'
 import { model, type ModelName } from './models'
@@ -127,7 +128,7 @@ export class Body {
     g.fillStyle = '#1763b8'; g.fillRect(0, 0, 256, 200)
     g.fillStyle = '#fffdf6'; g.fillRect(8, 48, 240, 144)
     g.textAlign = 'center'; g.textBaseline = 'middle'
-    g.fillStyle = '#fffdf6'; font(700, 34); g.fillText('HELLO, I AM', 128, 26)
+    g.fillStyle = '#fffdf6'; font(700, 34); g.fillText(say('Hello, I am').toUpperCase(), 128, 26)
     g.fillStyle = '#1c2a3a'; font(800, 74); name.split(' ').forEach((w, i) => g.fillText(w, 128, 86 + i * 68, 226))
     const t = new THREE.CanvasTexture(c)
     t.colorSpace = THREE.SRGBColorSpace

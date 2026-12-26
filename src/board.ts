@@ -1,6 +1,8 @@
 // Scores stay on this machine. The second monitor is the same file opened with ?board.
-import { type Place, PLACES, STOP } from './places'
+import { read, write } from './keep'
+import { type Place, PLACES } from './places'
 import { type Cls, LEADS } from './sim'
+import { LANG, LANGS, type Lang, num, speak, spot, t } from './words'
 
 /** One trip down the road. It is saved at every stop, so a trip is one line on the board however long it gets. */
 export interface Run { id: string; name: string; score: number; saved: number; t: number; at: number; road: { place: Place; score: number; out: boolean }[]; lead: Cls; streak: number; /** Two people drove it. */ duo?: boolean }
@@ -9,10 +11,6 @@ interface Day { day: string; saved: number; kills: number; trips: number }
 const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', FACES = 'route9.faces', TURN = 'route9.turn', DAILY = 'route9.today'
 const ROWS = 8
 const wire = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('route9')
-
-const read = <T>(k: string, or: T): T => { try { return (JSON.parse((localStorage.getItem(k) ?? '').replace(/"plate":/g, '"name":')) as T) ?? or } catch { return or } }
-const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private window: the board just does not persist */ } }
-const num = (n: number) => n.toLocaleString('en-US')
 
 const FIRST = 'Lucky Sunny Rusty Dusty Happy Brave Quick Jolly Golden Silver Mighty Swift Clever Cosmic Spicy Salty Fuzzy Breezy Mellow Rowdy Velvet Amber Cobalt Neon Turbo Disco Royal Crispy Merry Bouncy'.split(' ')
 const SECOND = 'Coyote Crow Fox Otter Falcon Moose Badger Heron Pepper Cactus Comet Biscuit Waffle Mango Rocket Anchor Lantern Pelican Lynx Gecko Tiger Panda Yeti Walrus Parrot Beetle Pickle Noodle Donkey Turnip'.split(' ')
@@ -72,16 +70,16 @@ const SIGN: Record<Place, string> = {
   shore: '<path d="M4 40c12 0 12-10 23-10s12 10 23 10 12-10 23-10 11 10 23 10v13c-12 0-12-10-23-10S61 53 50 53 38 43 27 43 16 53 4 53ZM4 66c12 0 12-10 23-10s12 10 23 10 12-10 23-10 11 10 23 10v13c-12 0-12-10-23-10S61 79 50 79 38 69 27 69 16 79 4 79Z"/>',
   snow: '<path d="M37 14 70 84H4ZM69 38l27 46H79L60 52Z"/>',
 }
-export const sign = (p: Place) => `<svg viewBox="0 0 100 100" aria-label="${STOP[p].name}">${SIGN[p]}</svg>`
+export const sign = (p: Place) => `<svg viewBox="0 0 100 100" aria-label="${spot(p).place}">${SIGN[p]}</svg>`
 /** A name, with a small 2 if two people drove. */
-const who = (r: { name: string; duo?: boolean }) => `${r.name}${r.duo ? '<sup>2</sup>' : ''}`
+export const who = (r: { name: string; duo?: boolean }) => `${r.name}${r.duo ? '<sup>2</sup>' : ''}`
 /** The sticker everybody gets at the door. */
-export const badgeHtml = (r: { name: string; score?: number; duo?: boolean }, note = '') => `<span class="badge"><i>Hello, I am</i><b>${who(r)}</b><small>${note || num(r.score ?? 0)}</small></span>`
+export const badgeHtml = (r: { name: string; score?: number; duo?: boolean }, note = '') => `<span class="badge"><i>${t('Hello, I am')}</i><b>${who(r)}</b><small>${note || num(r.score ?? 0)}</small></span>`
 
 /** The road so far, one sign per stop, and the one ahead. */
 export function roadHtml(road: Run['road'], next?: Place): string {
   const far = road.slice(-5), more = road.length - far.length
-  return `<ol class="way">${more ? `<li class="more">${more} more</li>` : ''}${far.map((s, i) => `<li class="${s.out ? 'out' : 'fell'}${i === far.length - 1 ? ' last' : ''}">${sign(s.place)}<b>${num(s.score)}</b><small>${STOP[s.place].name}</small></li>`).join('')}${next ? `<li class="next">${sign(next)}<b>Next</b><small>${STOP[next].name}</small></li>` : ''}</ol>`
+  return `<ol class="way">${more ? `<li class="more">${t('{n} more', { n: more })}</li>` : ''}${far.map((s, i) => `<li class="${s.out ? 'out' : 'fell'}${i === far.length - 1 ? ' last' : ''}">${sign(s.place)}<b>${num(s.score)}</b><small>${spot(s.place).place}</small></li>`).join('')}${next ? `<li class="next">${sign(next)}<b>${t('Next')}</b><small>${spot(next).place}</small></li>` : ''}</ol>`
 }
 
 export function showBoard(el: HTMLElement): void {
@@ -91,19 +89,21 @@ export function showBoard(el: HTMLElement): void {
     faces = read(FACES, {})
     const rows = top(), recs = best(), d = today()
     el.innerHTML = `<h1>Route 9</h1>
-      <ol class="rows">${rows.map((r, i) => `<li class="${r.id === fresh ? 'new' : ''}"><span>${i + 1}</span>${face(r.lead)}${badgeHtml(r)}<em>${r.road.slice(-6).map(s => `<i class="${s.out ? '' : 'fell'}">${sign(s.place)}</i>`).join('')}</em><b>${num(r.score)}</b></li>`).join('') || '<li class="empty">The road is empty. Be the first.</li>'}</ol>
-      <aside><h2>Best at each stop</h2>${PLACES.map(p => { const b = recs[p]; return `<div class="stop">${sign(p)}<p>${STOP[p].name}<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : ''}</div>` }).join('')}
-        ${(() => { const t = daily(), b = topToday()[0]; return `<div class="stop daily">${sign(t.place)}<p>Today's road<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : face(t.lead)}</div>` })()}
-        <p class="day"><b>${num(d.saved)}</b> on the bus today<br><b>${num(d.kills)}</b> put down</p></aside>
-      <p class="live"><span id="now">Waiting for the next driver</span><span><b>Sint</b>.fyi</span></p>`
+      <ol class="rows">${rows.map((r, i) => `<li class="${r.id === fresh ? 'new' : ''}"><span>${i + 1}</span>${face(r.lead)}${badgeHtml(r)}<em>${r.road.slice(-6).map(s => `<i class="${s.out ? '' : 'fell'}">${sign(s.place)}</i>`).join('')}</em><b>${num(r.score)}</b></li>`).join('') || `<li class="empty">${t('The road is empty. Be the first.')}</li>`}</ol>
+      <aside><h2>${t('Best at each stop')}</h2>${PLACES.map(p => { const b = recs[p]; return `<div class="stop">${sign(p)}<p>${spot(p).place}<b>${b ? num(b.score) : t('Open')}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : ''}</div>` }).join('')}
+        ${(() => { const road = daily(), b = topToday()[0]; return `<div class="stop daily">${sign(road.place)}<p>${t('Today\'s road')}<b>${b ? num(b.score) : t('Open')}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : face(road.lead)}</div>` })()}
+        <p class="day">${t('{n} on the bus today', { n: `<b>${num(d.saved)}</b>` })}<br>${t('{n} put down', { n: `<b>${num(d.kills)}</b>` })}</p></aside>
+      <p class="live"><span id="now">${t('Waiting for the next driver')}</span><span><b>Sint</b>.fyi</span></p>`
   }
   el.hidden = false
   document.getElementById('sign')!.hidden = true // the board signs itself at the bottom
-  document.title = 'Route 9 board'
+  document.getElementById('pause')!.hidden = true
+  document.title = t('Route 9 board')
   draw()
-  addEventListener('storage', e => { if (e.key !== TURN) draw() })
+  // Somebody changed the language on the other screen: this one follows.
+  addEventListener('storage', e => { if (e.key === LANG) { const l = read<string>(LANG, ''); if (l in LANGS) speak(l as Lang, false) } if (e.key !== TURN) draw() })
   wire?.addEventListener('message', (e: MessageEvent<{ type: string; id: string; score: number; squad: Cls[]; name: string; place: Place }>) => {
     if (e.data.type === 'run') { fresh = e.data.id; draw() }
-    if (e.data.type === 'live') document.getElementById('now')!.innerHTML = `${sign(e.data.place)}${badgeHtml(e.data, STOP[e.data.place].name)}${e.data.squad.map(face).join('')}<b>${num(e.data.score)}</b>`
+    if (e.data.type === 'live') document.getElementById('now')!.innerHTML = `${sign(e.data.place)}${badgeHtml(e.data, spot(e.data.place).place)}${e.data.squad.map(face).join('')}<b>${num(e.data.score)}</b>`
   })
 }

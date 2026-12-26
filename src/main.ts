@@ -12,6 +12,7 @@ import { Fx } from './fx'
 import { paintMaterial } from './look'
 import { loadModels, type ModelName } from './models'
 import { Hands } from './input'
+import { Menu } from './menu'
 import { after, type Place, PLACES, STOP } from './places'
 import { depth } from './map'
 import { busModel, campModel, cellGeometry, medMesh, shadeMaterial, supplyModel, THINGS } from './props'
@@ -19,9 +20,10 @@ import { angle, isBoss, LEADS, pilot, RULES, Sim, streak, trip, type Cls, type E
 import { Sound } from './sound'
 import { Stage, VIEW } from './stage'
 import { Storm } from './storm'
+import { gun, joins, loses, num, perk, placeLine, spot, t, type Word } from './words'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const COUNT = ['Nobody', 'You', 'Two', 'Three', 'Four', 'All five']
+const COUNT = ['Nobody made the bus', 'You made the bus', 'Two made the bus', 'Three made the bus', 'Four made the bus', 'All five made the bus'] as const satisfies readonly Word[]
 const STEP = 1 / 60
 /** Seconds the end of a stop waits for someone before the attract screen comes back. */
 const LINGER = 16
@@ -117,6 +119,7 @@ async function play(): Promise<void> {
     fx.clear()
     storm.clear()
     pass = null
+    ending = null
     $('pass').hidden = true
     endAt = 0; acc = 0; stop = 0; slow = 0; noteT = 0; passAt = 0; inviteAt = 0
     wheel = { duo: false, asked: false, who: [] }
@@ -131,18 +134,29 @@ async function play(): Promise<void> {
     $('note').className = ''
     $('chain').className = ''
     campMark.hidden = true
-    if (last) { campMark.textContent = `${last.name} fell here`; tag.innerHTML = board.badgeHtml({ name: last.name }, `was ${CAST[last.lead ?? how.squad[0]!].name}`) }
+    named()
     slots()
+  }
+  /** Who fell here, on the camp and over their head. */
+  function named(): void {
+    if (!last) return
+    campMark.textContent = t('{name} fell here', { name: last.name })
+    tag.innerHTML = board.badgeHtml({ name: last.name }, last.lead ? t('was {name}', { name: CAST[last.lead].name }) : '')
   }
 
   function attract(): void {
     daily = TODAY
     hands.clear()
-    const { place, lead } = turn(), road = board.daily(), mine = board.topToday()[0]
+    const { place, lead } = turn()
     enter(trip(place, lead), true)
+    opening()
+  }
+  /** What the opening screen says about the trip behind it. */
+  function opening(): void {
+    const { place, lead } = turn(), road = board.daily(), mine = board.topToday()[0]
     $('daily').hidden = TODAY || BOOTH
-    $('daily').innerHTML = `${board.sign(road.place)}<span>Today's road<b>${mine ? `Beat ${mine.score.toLocaleString('en-US')}` : 'Be the first today'}</b></span><kbd>T</kbd>`
-    $('who').innerHTML = `<img alt="" src="${cards.small[lead] ?? ''}"><span>${STOP[place].name}<b>You are ${CAST[lead].name}, ${CAST[lead].gun.toLowerCase()}</b></span>`
+    $('daily').innerHTML = `${board.sign(road.place)}<span>${t('Today\'s road')}<b>${mine ? t('Beat {n}', { n: num(mine.score) }) : t('Be the first today')}</b></span><kbd>T</kbd>`
+    $('who').innerHTML = `<img alt="" src="${cards.small[lead] ?? ''}"><span>${spot(place).place}<b>${t('You are {name}, {gun}', { name: CAST[lead].name, gun: gun(lead).toLowerCase() })}</b></span>`
     $('top3').innerHTML = (TODAY ? board.topToday() : board.top()).slice(0, 3).map(r => `<li>${board.badgeHtml(r)}</li>`).join('')
   }
 
@@ -156,7 +170,7 @@ async function play(): Promise<void> {
     hands.clear()
     paired = 0; invited = false
     enter({ ...trip(place, lead, null, daily ? board.daily().seed : null), booth: BOOTH }, false)
-    say(daily ? `Today's road, ${STOP[place].name}` : STOP[place].name, daily ? 'The same for everyone, until midnight' : 'They shoot on their own', 2.4)
+    say(daily ? t('Today\'s road, {place}', spot(place)) : spot(place).place, t(daily ? 'The same for everyone, until midnight' : 'They shoot on their own'), 2.4)
   }
 
   /** The bus stops again, somewhere else. */
@@ -165,7 +179,7 @@ async function play(): Promise<void> {
     if (sim.swapped) hands.turn()
     hands.settle(6)
     enter(how, false)
-    say(up.length ? `${list(up)} ${up.length > 1 ? 'take' : 'takes'} the empty ${up.length > 1 ? 'places' : 'place'}` : `On the way to ${STOP[place].name.replace('The', 'the')}`, 'Steer the bus', 2.6)
+    say(up.length ? t(up.length > 1 ? '{names} take the empty places' : '{names} takes the empty place', { names: list(up) }) : t('On the way to {the}', spot(place)), t('Steer the bus'), 2.6)
     sound.horn()
   }
 
@@ -191,13 +205,44 @@ async function play(): Promise<void> {
   /** Nothing to press but this: the same road as everyone else today. */
   const today = () => { if (!ready || !demo || $('daily').hidden || blink) return; sound.wake(); daily = true; through(start) }
   $('daily').addEventListener('click', today)
-  addEventListener('keydown', e => { if (e.code === 'KeyM') sound.toggle(); if (e.code === 'KeyT') today() })
+  addEventListener('keydown', e => { if (e.code === 'KeyM') { sound.toggle(); menu.levels() } if (e.code === 'KeyT') today() })
+
+  // ---------- the pause ----------
+  const menu = new Menu($('menu'), {
+    sound, event: BOOTH || TODAY,
+    ready: () => ready && !blink,
+    playing: () => !demo,
+    face: c => cards.small[c] ?? '',
+    opened() { hands.rest(); sound.freeze(true); document.body.classList.add('paused') },
+    closed(gone) {
+      hands.rest() // whatever closed the menu is not a hand on the wheel
+      sound.freeze(false)
+      document.body.classList.remove('paused')
+      cards.wait(gone)
+      if (pass) { pass.at += gone; pass.from += gone }
+      const p = sim.peril, left = p && !p.done ? p.warn + (p.from + p.to) / p.speed - p.t : 0
+      if (p && !demo && left > 1) sound.peril(p.kind, left)
+    },
+    leave() { through(() => { attract(); menu.close() }) },
+    spoke() {
+      if (demo) opening()
+      named()
+      cards.again()
+      if (pass) { const wait = $('pass').lastElementChild!; handing(); $('pass').lastElementChild!.replaceWith(wait) }
+      ending?.()
+      noteT = paidT = 0 // what was being said was said in the other language
+      $('note').className = ''
+      hud(0)
+    },
+  })
+  $('pause').addEventListener('click', () => menu.show())
+  $('pair').addEventListener('click', () => { if (demo) menu.show('two') })
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
   const cards = new Cards($('cards'), stage.renderer, i => {
     const p = sim.pick(i)
-    if (p) note(p.name, 1.2)
+    if (p) note(perk(p).name, 1.2)
   })
   function choosing(): void {
     cards.step()
@@ -207,15 +252,18 @@ async function play(): Promise<void> {
 
   // ---------- the wheel changes hands ----------
   function handOver(): void {
-    const L = sim.leader, c = CAST[L.cls]
     hands.read(0)
     const now = performance.now() / 1000
     pass = { at: now, from: now, held: hands.busy }
-    $('pass').innerHTML = `<img alt="" src="${cards.face(L.cls)}"><p><small>${sim.team.length > 1 ? `${sim.team.length} of you left` : 'The last one left'}</small><b>You are ${c.name} now</b><span>Pass it on, or keep driving</span></p><i></i>`
+    handing()
     $('pass').hidden = false
     $('note').className = ''
     noteT = 0
     sound.pass()
+  }
+  function handing(): void {
+    const { cls } = sim.leader
+    $('pass').innerHTML = `<img alt="" src="${cards.face(cls)}"><p><small>${sim.team.length > 1 ? t('{n} of you left', { n: sim.team.length }) : t('The last one left')}</small><b>${t('You are {name} now', { name: CAST[cls].name })}</b><span>${t('Pass it on, or keep driving')}</span></p><i></i>`
   }
   function go(): void {
     pass = null
@@ -258,24 +306,24 @@ async function play(): Promise<void> {
     b.textContent = text
     $('note').append(b)
   }
-  const list = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? ''
+  const list = (names: string[]) => names.length > 1 ? t('{a} and {b}', { a: names.slice(0, -1).join(', '), b: names[names.length - 1] }) : names[0] ?? ''
   /** Points, where they were earned. */
   const pops = Array.from({ length: 8 }, () => { const d = document.createElement('div'); d.className = 'pop'; $('marks').append(d); return d })
   let popped = 0
   function pop(gain: number, x: number, y: number, z: number): void {
     if (demo) return
     const d = pops[popped++ % pops.length]!, s = stage.toScreen(x, y, z)
-    d.textContent = `+${gain.toLocaleString('en-US')}`
+    d.textContent = `+${num(gain)}`
     d.style.left = `${s.x}px`; d.style.top = `${s.y}px`
     d.classList.remove('on'); void d.offsetWidth; d.classList.add('on')
   }
-  const once = (key: string, text: string, t = 2.2) => { if (!told.has(key)) { told.add(key); note(text, t) } }
+  const once = (key: string, text: Word, s = 2.2) => { if (!told.has(key)) { told.add(key); note(t(text), s) } }
 
   const squad = $('squad')
   const slot = Array.from({ length: RULES.teamMax }, () => { const d = document.createElement('div'); d.innerHTML = '<span></span>' + '<i></i>'.repeat(5); squad.append(d); return d })
   function slots(): void {
     const more = sim.inside.length + sim.ahead.length
-    $('inside').textContent = more ? `${more} more on the bus` : ''
+    $('inside').textContent = more ? t('{n} more on the bus', { n: more }) : ''
     slot.forEach((d, i) => {
       const p = sim.team[i], seat = !p ? -1 : sim.duo ? sim.seats.indexOf(p) : i ? -1 : 0
       d.style.setProperty('--n', `${sim.life}`)
@@ -351,8 +399,8 @@ async function play(): Promise<void> {
       case 'charge': { const z = sim.zeds.find(q => q.id === e.id); if (z && !quiet) { sound.charge(z.kind, pan(z.x, z.z)); once('charge', 'It charges. Step aside', 1.6) } stage.shake = Math.max(stage.shake, 0.35); break }
       case 'bank': if (!quiet) { sound.bank(e.n, e.broken); bank(e.n, e.mult, e.gain, e.broken) } break
       case 'supply': if (!quiet) sound.crate(pan(e.x, e.z)); once('supply', 'Supplies coming down', 2); break
-      case 'opened': { for (const L of drivers()) { fx.ring(L.x, L.z, 0xffa23f, 3.2); fx.spark(L.x, 0.9, L.z, 0xffc27a, 16) } if (quiet) sim.pick(1); else { sound.opened(); sound.level(); hands.rest(); cards.show(sim.offer!, sim.taken, 'Supplies. Pick one more') } break }
-      case 'saved': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0xffffff, 2.6); say(CAST[p.cls].name, 'Not today', 1.6) } slow = Math.max(slow, 0.4); if (!quiet) sound.heal(); break }
+      case 'opened': { for (const L of drivers()) { fx.ring(L.x, L.z, 0xffa23f, 3.2); fx.spark(L.x, 0.9, L.z, 0xffc27a, 16) } if (quiet) sim.pick(1); else { sound.opened(); sound.level(); hands.rest(); cards.show(sim.offer!, sim.taken, true) } break }
+      case 'saved': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0xffffff, 2.6); say(CAST[p.cls].name, t('Not today'), 1.6) } slow = Math.max(slow, 0.4); if (!quiet) sound.heal(); break }
       case 'hit': {
         const b = zeds.get(e.id)
         if (b) b.flash.value = e.power < 0.35 ? 0.2 : 0.55
@@ -371,7 +419,7 @@ async function play(): Promise<void> {
         }
         fx.blood(e.x, e.z, e.dx, e.dz, big ? 26 : 9)
         fx.stain(e.x + e.dx * 0.6, e.z + e.dz * 0.6, big ? 1.5 : 0.55)
-        if (boss && !quiet) note(`${STOP[sim.place].name} is quieter now`, 1.8)
+        if (boss && !quiet) note(t('{place} is quieter now', spot(sim.place)), 1.8)
         if (big) { stop = boss ? 0.14 : 0.09; stage.shake = Math.max(stage.shake, 0.8) } else stop = Math.max(stop, 0.022)
         if (!quiet) sound.kill(e.kind, pan(e.x, e.z))
         break
@@ -381,16 +429,16 @@ async function play(): Promise<void> {
         const p = e.peril
         if (quiet) break
         sound.peril(p.kind, p.warn + (p.from + p.to) / p.speed)
-        say(p.kind === 'truck' ? 'A truck with no driver' : p.kind === 'wave' ? 'The sea is coming in' : 'The mountain is coming down', 'Get off the red', p.warn + 0.6, true)
+        say(t(p.kind === 'truck' ? 'A truck with no driver' : p.kind === 'wave' ? 'The sea is coming in' : 'The mountain is coming down'), t('Get off the red'), p.warn + 0.6, true)
         break
       }
       case 'crash': fx.crash(e.x, e.z, e.r); stage.shake = 1.25; stop = 0.09; if (!quiet) sound.boom(pan(e.x, e.z)); break
       case 'swept': if (sim.place === 'shore') fx.splash(e.x, e.z, 3); else if (sim.place === 'snow') fx.crumb(e.x, e.z); break
       case 'shove': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0xffffff, e.r); stage.shake = Math.max(stage.shake, 0.2) } break }
-      case 'wake': { const z = sim.zeds.find(q => q.id === e.id); if (z && last && !quiet) { say(last.name, `${CAST[z.cls ?? 'pistol'].name} is still out here`, 2.2, true); sound.groan('turned', pan(z.x, z.z), 1.6) } break }
-      case 'rest': pop(e.gain, e.x, 2.2, e.z); fx.ring(e.x, e.z, 0x9fdcff, 4); fx.spark(e.x, 1, e.z, 0xbfe6ff, 26); slow = Math.max(slow, 0.5); if (!quiet) { say(`+${e.gain}`, `${last?.name ?? 'They'} can rest now`, 2.6); sound.rest() } break
+      case 'wake': { const z = sim.zeds.find(q => q.id === e.id); if (z && last && !quiet) { say(last.name, t('{name} is still out here', { name: CAST[z.cls ?? 'pistol'].name }), 2.2, true); sound.groan('turned', pan(z.x, z.z), 1.6) } break }
+      case 'rest': pop(e.gain, e.x, 2.2, e.z); fx.ring(e.x, e.z, 0x9fdcff, 4); fx.spark(e.x, 1, e.z, 0xbfe6ff, 26); slow = Math.max(slow, 0.5); if (!quiet) { say(`+${num(e.gain)}`, t('{name} can rest now', { name: last?.name ?? t('Someone') }), 2.6); sound.rest() } break
       case 'bump': fx.spark(e.x, 0.8, e.z, 0xffd070, 22); for (let i = 0; i < 6; i++) fx.dust(e.x, e.z); stage.shake = Math.max(stage.shake, 0.7); if (!quiet) sound.bump(); break
-      case 'arrive': for (const p of sim.team) for (let i = 0; i < 3; i++) fx.dust(p.x, p.z); if (!quiet) { say(STOP[sim.place].name, STOP[sim.place].line, 2.6); sound.arrive() } break
+      case 'arrive': for (const p of sim.team) for (let i = 0; i < 3; i++) fx.dust(p.x, p.z); if (!quiet) { say(spot(sim.place).place, placeLine(sim.place), 2.6); sound.arrive() } break
       case 'swing': swing.set(e.id, 0.0001); break
       case 'bite':
         fx.blood(e.x, e.z, Math.random() - 0.5, Math.random() - 0.5, 6)
@@ -404,9 +452,9 @@ async function play(): Promise<void> {
         if (e.leader && e.left && !quiet) passAt = clock + 0.55
         if (!quiet) sound.down(!e.left)
         if (e.left) {
-          const who = CAST[klass.get(e.id) ?? 'pistol'].name, now = CAST[sim.leader.cls]
-          if (e.alone) note(`Too late for ${who}`, 1.8, true)
-          else say(`${who} is down`, now.loses[0]!, 2.2, true)
+          const who = CAST[klass.get(e.id) ?? 'pistol'].name, now = loses(sim.leader.cls)
+          if (e.alone) note(t('Too late for {name}', { name: who }), 1.8, true)
+          else say(t('{name} is down', { name: who }), now[0]!, 2.2, true)
         }
         break
       case 'turn': { const b = people.get(e.person); if (b) { b.dispose(); people.delete(e.person) } once('turn', 'The bitten get back up', 2); break }
@@ -415,7 +463,7 @@ async function play(): Promise<void> {
         const p = [...sim.team, ...sim.going].find(q => q.id === e.id)
         if (p) { fx.ring(p.x, p.z, 0x4fb2ff, 2.2); fx.spark(p.x, 1, p.z, 0x8fd0ff, 14); pop(e.gain, p.x, 2.2, p.z) }
         if (!quiet && !invited && !e.ahead) { invited = true; inviteAt = clock + 2.5 }
-        say(`${CAST[e.cls].name}, ${CAST[e.cls].gun.toLowerCase()}`, e.ahead ? 'You are full. See you on the bus' : CAST[e.cls].joins[e.id % CAST[e.cls].joins.length]!, 2.4)
+        say(`${CAST[e.cls].name}, ${gun(e.cls).toLowerCase()}`, e.ahead ? t('You are full. See you on the bus') : joins(e.cls)[e.id % joins(e.cls).length]!, 2.4)
         if (!quiet) sound.rescue(e.n)
         break
       }
@@ -426,14 +474,14 @@ async function play(): Promise<void> {
         if (!quiet) { sound.rescue(e.n); sound.item() }
         break
       }
-      case 'item': { const L = drivers().sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0]!; fx.spark(L.x, 0.8, L.z, e.kind === 'med' ? 0xffffff : 0x4fc3ff, e.kind === 'med' ? 12 : 3); if (!quiet) { if (e.kind === 'med') sound.heal(); else sound.item() } if (e.kind === 'med') note('Everyone patched up', 1.2); break }
+      case 'item': { const L = drivers().sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0]!; fx.spark(L.x, 0.8, L.z, e.kind === 'med' ? 0xffffff : 0x4fc3ff, e.kind === 'med' ? 12 : 3); if (!quiet) { if (e.kind === 'med') sound.heal(); else sound.item() } if (e.kind === 'med') note(t('Everyone patched up'), 1.2); break }
       case 'level': { for (const L of drivers()) fx.ring(L.x, L.z, 0x9fdcff, 3.2); if (quiet) sim.pick(e.level % 3); else { sound.level(); hands.rest(); cards.show(sim.offer!, sim.taken) } break }
       case 'perk': for (const p of sim.team) { fx.ring(p.x, p.z, 0x9fdcff, 1.6); fx.spark(p.x, 1, p.z, 0x9fdcff, 6) } if (!quiet) sound.pick(); break
       case 'heal': { const p = sim.team.find(q => q.id === e.id); if (p) fx.spark(p.x, 1.4, p.z, 0xffffff, 6); if (!quiet) sound.heal(); break }
       case 'bus': if (!quiet) { if (e.state === 'waiting') sound.stopped(); else sound.horn() }
-        if (e.state !== 'leaving') note(e.state === 'coming' ? sim.missed ? 'Another bus is coming' : 'The bus is coming' : 'Get to the bus', 2.4)
-        else if (sim.last) note('That was the last one', 2.4, true)
-        else say('You missed the bus', sim.missed > 1 ? 'Another is coming. Points are cut in half again' : 'Another is coming. Points are worth half now', 3, true)
+        if (e.state !== 'leaving') note(t(e.state === 'coming' ? sim.missed ? 'Another bus is coming' : 'The bus is coming' : 'Get to the bus'), 2.4)
+        else if (sim.last) note(t('That was the last one'), 2.4, true)
+        else say(t('You missed the bus'), t(sim.missed > 1 ? 'Another is coming. Points are cut in half again' : 'Another is coming. Points are worth half now'), 3, true)
         break
       case 'end': finish(e.out); break
     }
@@ -445,14 +493,14 @@ async function play(): Promise<void> {
     wheel = { duo: sim.duo, asked: sim.pendingSecond, who }
     if (was.duo && !sim.duo) hands.free(sim.swapped ? 0 : 1)
     if (demo || sim.climb || sim.over !== 'no') return
-    if (sim.pendingSecond && !was.asked) tell(1, 'Player two joins with the next rescue')
+    if (sim.pendingSecond && !was.asked) tell(1, t('Player two joins with the next rescue'))
     if (!sim.duo) return
     inviteAt = 0
     sim.seats.forEach((p, i) => {
       if (was.duo ? was.who[i] === who[i] : i === 0) return
-      const old = was.duo && was.who[i] ? klass.get(was.who[i]!) : undefined, down = old ? `${CAST[old].name} is down` : '', name = `Player ${SEAT[i]}`
-      if (!p) { tell(i, `${name} is back with the next rescue`, down, 3); return }
-      tell(i, `${name} is ${CAST[p.cls].name}`, down || (sim.ride ? 'You both steer the bus' : ''))
+      const old = was.duo && was.who[i] ? klass.get(was.who[i]!) : undefined, down = old ? t('{name} is down', { name: CAST[old].name }) : '', n = t(SEAT[i]!)
+      if (!p) { tell(i, t('Player {n} is back with the next rescue', { n }), down, 3); return }
+      tell(i, t('Player {n} is {name}', { n, name: CAST[p.cls].name }), down || (sim.ride ? t('You both steer the bus') : ''))
       if (sim.ride) return
       fx.ring(p.x, p.z, i ? PINK : BLUE, 3)
       if (down) sound.pass(); else sound.pick()
@@ -460,6 +508,8 @@ async function play(): Promise<void> {
   }
 
   let passAt = 0
+  /** Writes the end of a stop, again if the language changes. */
+  let ending: (() => void) | null = null
   function finish(out: boolean): void {
     endAt = clock
     passAt = 0
@@ -474,14 +524,15 @@ async function play(): Promise<void> {
     if (!daily) board.setCamp(sim.place, out ? (sim.rested === false ? last : null) : { name, n: Math.max(1, sim.rescued), lead: sim.leader.cls })
     if (out) sound.win()
     const el = $('end'), on = goesOn(), next = turn(), face = (c: Cls) => `<img alt="${CAST[c].name}" src="${cards.small[c] ?? ''}">`
-    const line = (n: number, what: string) => n ? `<li><b>${n.toLocaleString('en-US')}</b><span>${what}</span></li>` : ''
-    el.innerHTML = `<h2>${saved + inside.length === LEADS.length ? 'All ten' : COUNT[saved]} made the bus</h2>${saved + inside.length ? `<div class="crew">${sim.team.map(p => face(p.cls)).join('')}${inside.length ? `<div><span>${out ? 'Inside' : 'Safe on the bus'}</span>${inside.map(face).join('')}</div>` : ''}</div>` : ''}
-      <div class="big">${sim.score.toLocaleString('en-US')}</div>${board.badgeHtml(run, daily ? `Number ${day} today` : rank ? `Number ${rank} on the board` : 'Not on the board')}
-      ${board.roadHtml(run.road, on ? after(sim.place) : undefined)}
-      ${record ? `<p class="record">Best ever at ${STOP[sim.place].name}</p>` : ''}
-      <ul class="sum">${line(got.bus, `${saved + sim.ahead.length} got on the bus`)}${line(got.full, 'nobody missing')}${line(got.dead, `${sim.kills} put down${sim.best >= 5 ? `, ${sim.best} in a row` : ''}`)}${line(got.rest, `${last?.name ?? 'Someone'} at rest`)}${line(got.found, `${sim.rescued} found`)}${line(got.road + Math.floor(sim.t), 'cans, crates and time')}</ul>
-      ${out ? '' : daily ? '' : `<p class="camp">${CAST[sim.leader.cls].name} gets back up. The next player at ${STOP[sim.place].name.replace('The', 'the')} meets them, wearing your name.</p>`}
-      <p class="again">${on ? 'Move to ride on' : daily ? 'Move to try it again' : `Move to play: ${STOP[next.place].name}, as ${CAST[next.lead].name}`}<i style="animation-duration:${LINGER}s"></i></p>`
+    const line = (n: number, what: string) => n ? `<li><b>${num(n)}</b><span>${what}</span></li>` : ''
+    ending = () => { el.innerHTML = `<h2>${t(saved + inside.length === LEADS.length ? 'All ten made the bus' : COUNT[saved]!)}</h2>${saved + inside.length ? `<div class="crew">${sim.team.map(p => face(p.cls)).join('')}${inside.length ? `<div><span>${t(out ? 'Inside' : 'Safe on the bus')}</span>${inside.map(face).join('')}</div>` : ''}</div>` : ''}
+      <div class="big">${num(run!.score)}</div>${board.badgeHtml(run!, daily ? t('Number {n} today', { n: day }) : rank ? t('Number {n} on the board', { n: rank }) : t('Not on the board'))}
+      ${board.roadHtml(run!.road, on ? after(sim.place) : undefined)}
+      ${record ? `<p class="record">${t('Best ever at {the}', spot(sim.place))}</p>` : ''}
+      <ul class="sum">${line(got.bus, t('{n} got on the bus', { n: saved + sim.ahead.length }))}${line(got.full, t('nobody missing'))}${line(got.dead, t(sim.best >= 5 ? '{n} put down, {best} in a row' : '{n} put down', { n: sim.kills, best: sim.best }))}${line(got.rest, t('{name} at rest', { name: last?.name ?? t('Someone') }))}${line(got.found, t('{n} found', { n: sim.rescued }))}${line(got.road + Math.floor(sim.t), t('cans, crates and time'))}</ul>
+      ${out ? '' : daily ? '' : `<p class="camp">${t('{name} gets back up. The next player at {the} meets them, wearing your name.', { name: CAST[sim.leader.cls].name, ...spot(sim.place) })}</p>`}
+      <p class="again">${on ? t('Move to ride on') : daily ? t('Move to try it again') : t('Move to play: {place}, as {name}', { ...spot(next.place), name: CAST[next.lead].name })}<i style="animation-duration:${LINGER}s;animation-delay:${endAt - clock}s"></i></p>` }
+    ending()
     setTimeout(() => { if (endAt && !demo) { el.hidden = false; $('hud').hidden = true } }, out ? 700 : 1100)
   }
 
@@ -602,7 +653,7 @@ async function play(): Promise<void> {
       busMesh.rotation.set(tilt * 0.006, -tilt * b.dir * 0.016, 0)
       if (sim.ride && Math.random() < dt * 40) fx.dust(b.x - b.dir * 4.6, b.z + (Math.random() - 0.5) * 2)
       busLight.position.set(b.x - b.dir * -5.6, 1.4, b.z)
-      if (b.state === 'coming' || b.state === 'waiting') point(busMark, b.x, b.z, 'Bus')
+      if (b.state === 'coming' || b.state === 'waiting') point(busMark, b.x, b.z, t('Bus'))
       else busMark.hidden = true
     } else busMark.hidden = true
 
@@ -638,14 +689,14 @@ async function play(): Promise<void> {
   function bank(n: number, mult: number, gain: number, broken: boolean): void {
     const c = $('chain')
     c.className = broken ? 'on broken' : 'on paid'
-    c.innerHTML = broken ? `<b>Streak lost</b>` : `<b>+${gain.toLocaleString('en-US')}</b><span>${n} in a row, ×${mult}</span>`
+    c.innerHTML = broken ? `<b>${t('Streak lost')}</b>` : `<b>+${num(gain)}</b><span>${t('{n} in a row, ×{mult}', { n, mult })}</span>`
     paidT = 1.6
   }
 
   function hud(dt: number): void {
     if (demo) return
-    $('score').textContent = sim.score.toLocaleString('en-US')
-    if (beat && sim.score > beat && !endAt) { beat = 0; say(daily ? 'Today\'s road' : 'On this board', 'Nobody has scored more', 2.4); sound.pick() }
+    $('score').textContent = num(sim.score)
+    if (beat && sim.score > beat && !endAt) { beat = 0; say(t(daily ? 'Today\'s road' : 'On this board'), t('Nobody has scored more'), 2.4); sound.pick() }
     paidT -= dt
     const ch = sim.chain, box = $('chain')
     if (ch.n >= 3) {
@@ -655,7 +706,7 @@ async function play(): Promise<void> {
       const [m, w, bar] = [...box.children] as HTMLElement[]
       const label = mult > 1 ? `×${mult}` : ''
       if (m!.textContent !== label) { m!.textContent = label; m!.classList.add('up'); m!.style.animation = 'none'; void m!.offsetWidth; m!.style.animation = '' }
-      w!.textContent = `${ch.n} in a row`
+      w!.textContent = t('{n} in a row', { n: ch.n })
       bar!.style.transform = `scaleX(${Math.max(0, Math.min(1, ch.t / (RULES.chain * (1 + (sim.taken.streak ?? 0) * 0.4))))})`
     } else if (paidT <= 0 && box.className) box.className = ''
     ;($('power').firstElementChild as HTMLElement).style.width = `${sim.levelProgress * 100}%`
@@ -663,12 +714,12 @@ async function play(): Promise<void> {
     el.classList.toggle('now', b?.state === 'waiting')
     if (sim.climb) noteT = 0
     el.hidden = !!sim.ride
-    el.firstElementChild!.textContent = sim.climb ? 'On the bus' : b?.state === 'waiting' ? 'Bus leaves in' : sim.last ? 'Last bus' : sim.missed ? 'Next bus in' : 'Team bus in'
-    el.lastElementChild!.textContent = sim.climb ? `${sim.climb.n + sim.inside.length + sim.ahead.length}` : sim.last && b?.state !== 'waiting' ? 'gone' : `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, '0')}`
+    el.firstElementChild!.textContent = t(sim.climb ? 'On the bus' : b?.state === 'waiting' ? 'Bus leaves in' : sim.last ? 'Last bus' : sim.missed ? 'Next bus in' : 'Team bus in')
+    el.lastElementChild!.textContent = sim.climb ? `${sim.climb.n + sim.inside.length + sim.ahead.length}` : sim.last && b?.state !== 'waiting' ? t('gone') : `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, '0')}`
     slots()
     noteT -= dt
     if (noteT <= 0) $('note').className = ''
-    if (inviteAt && clock > inviteAt && noteT <= 0) { inviteAt = 0; note('Somebody beside you? They can drive too', 3) }
+    if (inviteAt && clock > inviteAt && noteT <= 0) { inviteAt = 0; note(t('Somebody beside you? They can drive too'), 3) }
     if (sim.t > 7 && !sim.stop && sim.zeds.length > 1 && noteT <= 0) once('stop', 'Stand still and they fire faster', 2.6)
   }
 
@@ -685,6 +736,8 @@ async function play(): Promise<void> {
   let frozen = false
   function advance(dt: number): void {
     if (frozen) return
+    menu.step()
+    if (menu.open) return
     clock += dt
     stop = Math.max(0, stop - dt)
     slow = Math.max(0, slow - dt)
@@ -728,11 +781,11 @@ async function play(): Promise<void> {
   /** What the ears need to know, every frame, even while the cards are out. */
   function hear(dt: number): void {
     const L = heart(), b = sim.bus, playing = !demo && !endAt, danger = playing && !sim.ride && (!!sim.peril && !sim.peril.done || sim.zeds.some(z => isBoss(z.kind)))
-    sound.music({ heat: playing ? Math.min(1, sim.t / 100 + sim.missed * 0.12) : 0, danger, hush: !!sim.offer || !!pass, soft: !playing, on: demo || !endAt || clock - endAt > (sim.over === 'dead' ? 8 : 5), missed: playing ? sim.missed : 0 })
+    sound.music({ heat: playing ? Math.min(1, sim.t / 100 + sim.missed * 0.12) : 0, danger, hush: !!sim.offer || !!pass || menu.open, soft: !playing, on: demo || !endAt || clock - endAt > (sim.over === 'dead' ? 8 : 5), missed: playing ? sim.missed : 0 })
     const v = b && dt > 0 ? Math.min(16, Math.abs(b.x - busWas) / dt) : 0
     busWas = b?.x ?? 0
     sound.bus(demo || !b ? null : sim.ride ? 6 : Math.hypot(b.x - L.x, b.z - L.z), b ? pan(b.x, b.z) : 0, sim.ride ? sim.ride.v : v)
-    if (!playing || sim.ride || frozen) return
+    if (!playing || sim.ride || frozen || menu.open) return
     walked += Math.min(1, Math.hypot(L.x - whereWas.x, L.z - whereWas.z))
     whereWas = { x: L.x, z: L.z }
     if (walked > 1.15) { walked = 0; const road = Math.abs(L.z - Math.round(L.z / 80) * 80) < 4.6; if (sim.place === 'shore' && depth(L.x, L.z) > 0.15) sound.splash(0); else sound.step(road ? 'road' : sim.place === 'shore' ? 'sand' : sim.place === 'snow' ? 'snow' : 'dirt', 0) }
@@ -781,7 +834,7 @@ async function play(): Promise<void> {
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.
   Object.assign(window, { r9: {
-    stage, fx, storm, sound, people, zeds, VIEW, hands, handOver, get sim() { return sim }, start, ride, attract, cards,
+    stage, fx, storm, sound, people, zeds, VIEW, hands, handOver, menu, get sim() { return sim }, start, ride, attract, cards,
     freeze(on = true) { frozen = on },
     /** One frame by hand, for a page nobody is looking at. */
     tick(dt: number) { advance(dt); stage.render(sim.t, dt); hear(dt) },

@@ -6,9 +6,9 @@ import { Glass } from './glass'
 import { AIR } from './look'
 import { model } from './models'
 import type { Perk, PerkId, Taken } from './perks'
-import { STOP } from './places'
 import type { Cls } from './sim'
 import { skyAt } from './stage'
+import { gun, perk, spot, t } from './words'
 
 /** Seconds before the marked card is taken for you: on an event floor people walk away. */
 const PATIENCE = 10
@@ -48,21 +48,31 @@ export class Cards {
     })
   }
 
-  show(offer: Perk[], taken: Taken, title = 'Pick one'): void {
+  show(offer: Perk[], taken: Taken, more = false): void {
     this.since = performance.now() / 1000
-    this.el.innerHTML = `<h2>${title}</h2><div class="hand"></div>`
+    this.el.hidden = false
+    this.write = () => this.draw(offer, taken, more)
+    this.write()
+    this.mark(1)
+  }
+  /** The same three, said again: somebody changed the language. */
+  again(): void { if (!this.el.hidden) { this.write?.(); this.mark(this.choice) } }
+  /** The road stood still for a while, and so did the wait. */
+  wait(s: number): void { this.since += s }
+  private write: (() => void) | null = null
+
+  private draw(offer: Perk[], taken: Taken, more: boolean): void {
+    this.el.innerHTML = `<h2>${t(more ? 'Supplies. Pick one more' : 'Pick one')}</h2><div class="hand"></div>`
     offer.forEach((p, i) => {
-      const b = document.createElement('button'), had = taken[p.id] ?? 0, who = p.cls ? CAST[p.cls] : null, mate = p.mate ? CAST[p.mate] : null
+      const b = document.createElement('button'), had = taken[p.id] ?? 0, who = p.cls ? CAST[p.cls] : null, mate = p.mate ? CAST[p.mate] : null, { name, text } = perk(p)
       if (mate || p.place) b.className = 'rare'
       b.innerHTML = `<span class="art${mate ? ' two' : ''}">${p.cls ? [p.cls, p.mate].map(c => c ? `<img alt="" src="${this.face(c)}">` : '').join('') : `<svg viewBox="0 0 100 100" aria-hidden="true">${ICON[p.id] ?? ''}</svg>`}</span>
-        <small>${who && mate ? `${who.name} and ${mate.name}` : who && p.place ? `${who.name}, at ${STOP[p.place].name.replace('The', 'the')}` : who ? `${who.name}, ${who.gun}` : 'Everyone'}</small><strong>${p.name}</strong><em>${p.text}</em>
+        <small>${who && mate ? t('{a} and {b}', { a: who.name, b: mate.name }) : who && p.place ? `${who.name}, ${spot(p.place).at}` : who ? `${who.name}, ${gun(p.cls!)}` : t('Everyone')}</small><strong>${name}</strong><em>${text}</em>
         <span class="had">${p.max < 9 ? Array.from({ length: p.max }, (_, k) => `<i class="${k < had ? 'in' : k === had ? 'next' : ''}"></i>`).join('') : ''}</span><span class="wait"></span>`
       b.addEventListener('click', () => this.take(i))
       b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') this.mark(i) })
       this.el.lastElementChild!.append(b)
     })
-    this.el.hidden = false
-    this.mark(1)
   }
 
   hide(): void { this.el.hidden = true }
