@@ -1,7 +1,7 @@
 // The film of this game, on YouTube, one for each language. While an id is empty, nobody sees a way in.
 import { type Lang, lang } from './words'
 
-const ID: Record<Lang, string> = { en: '', pt: 'Jb_LHhqLOrg' }
+const ID: Record<Lang, string> = { en: 'EJiH42Xj76A', pt: 'Jb_LHhqLOrg' }
 
 /** Patch lets nothing in from other hosts, so the build for it does not even carry the address. */
 const id = (): string => import.meta.env.MODE === 'patch' ? '' : ID[lang()]
