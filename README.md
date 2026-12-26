@@ -2,6 +2,8 @@
 
 A two-minute zombie survivor for people standing in a queue. You only move: the squad aims and shoots on its own. Pick up whoever is still alive on the road, and get as many as you can onto the team bus before it leaves. The bus then drops them at the next stop, and it starts again somewhere harder.
 
+**Play it in the browser:** https://patch.gg/games/borderless/route-9
+
 Second version, 25 December 2026.
 
 ## Play

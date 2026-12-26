@@ -177,3 +177,9 @@ Bots at the end of the day (24 runs each):
 | Good | 95, 97, 97, 92, 88% | 3.7, 4.6, 4.6, 4.5, 4.7 |
 
 **Not known yet:** whether a person finds a full bus as good a reason to go on as the bots' numbers suggest, and what there is left to look for once all ten are on it.
+
+## 26 December 2026: seen while filming
+
+- **Where:** Claude Code, still no JetBrains tool.
+- **What it was:** the contest video needed one whole turn at the stand, frame by frame. While the squad got on the bus, the cards of the ones still waiting flashed red, as if they had been bitten. They no longer do.
+- **Checked on film:** the ride home, the score, the second monitor, sixteen seconds with nobody there, the opening again, and the next player starting.

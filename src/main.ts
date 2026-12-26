@@ -249,7 +249,7 @@ async function play(): Promise<void> {
     slot.forEach((d, i) => {
       const p = sim.team[i]
       d.style.setProperty('--n', `${sim.life}`)
-      d.className = p ? `slot${i ? '' : ' lead'}${p.state === 'aboard' ? ' aboard' : ''}${p.safe > 0.85 && p.hp < sim.life ? ' hit' : ''}` : 'slot none'
+      d.className = p ? `slot${i ? '' : ' lead'}${p.state === 'aboard' ? ' aboard' : ''}${!sim.climb && p.safe > 0.85 && p.hp < sim.life ? ' hit' : ''}` : 'slot none'
       d.querySelector('span')!.textContent = p ? CAST[p.cls].name : '\u00a0'
       d.querySelectorAll('i').forEach((q, h) => { q.className = p && h < p.hp ? '' : 'off'; q.hidden = h >= sim.life })
     })
