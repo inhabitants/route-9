@@ -34,8 +34,10 @@ function unpack(b: ArrayBuffer, h: Head): THREE.BufferGeometry {
 }
 
 export async function loadModels(): Promise<void> {
-  const [packed, pictures] = await Promise.all([fetch(meshUrl), fetch(texUrl).then(r => r.arrayBuffer())])
-  const buf = await new Response(packed.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  const [packed, pictures] = await Promise.all([meshUrl, texUrl].map(u => fetch(u).then(r => r.arrayBuffer())))
+  // Some hosts (itch.io) notice the file is gzip and hand it over already open.
+  const zipped = new Uint8Array(packed, 0, 2).join() === '31,139'
+  const buf = zipped ? await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : packed
   await Promise.all(Object.entries(pics).map(async ([name, [at, len]]) => {
     const im = await createImageBitmap(new Blob([new Uint8Array(pictures, at, len)], { type: 'image/webp' }), { colorSpaceConversion: 'none' })
     const t = new THREE.Texture(im as unknown as HTMLImageElement)

@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:patch": "tsc --noEmit && vite build --config vite.patch.config.ts",
+    "build:itch": "tsc --noEmit && vite build --config vite.patch.config.ts --mode itch",
     "preview": "vite preview --port 5309",
     "check": "sh check/run.sh"
   },

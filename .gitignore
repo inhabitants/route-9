@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-patch/
+dist-itch/
 .shots/
 *.log
 .env*
