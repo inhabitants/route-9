@@ -27,6 +27,10 @@ const STEP = 1 / 60
 const LINGER = 16
 /** When the driver falls, the road waits: a second for whoever keeps driving, longer for whoever hands it over. */
 const PASS = { keep: 1.1, wait: 8 }
+/** Seat one and seat two: on the ground, and as the names of their styles. */
+const BLUE = 0x4fb2ff, PINK = 0xff7ac6, SEAT = ['one', 'two'] as const
+/** Seconds with two people driving before the board says so. */
+const PAIR = 30
 
 /** ?booth: one stop per person, for an event floor. ?today: nothing but the road of the day. ?stop=shore and ?lead=coil: always there, always them. */
 const ASK = new URLSearchParams(location.search), BOOTH = ASK.has('booth'), TODAY = ASK.has('today')
@@ -41,10 +45,12 @@ async function play(): Promise<void> {
   const props = paintMaterial()
 
   // ---------- things that are always there ----------
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4fb2ff, transparent: true, opacity: 0.85, depthWrite: false }))
-  // A dimmer disc under each of the others: in a crowd you can still count who is yours.
-  const discs = new THREE.InstancedMesh(new THREE.RingGeometry(0.4, 0.45, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4fb2ff, transparent: true, opacity: 0.5, depthWrite: false }), RULES.teamMax)
+  const rings = [BLUE, PINK].map(color => new THREE.Mesh(new THREE.RingGeometry(0.55, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false })))
+  // A dimmer disc under each of the others, in the colour of whoever they follow: in a crowd you can still count who is yours.
+  const discs = new THREE.InstancedMesh(new THREE.RingGeometry(0.4, 0.45, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false }), RULES.teamMax)
   discs.frustumCulled = false
+  const tint = [new THREE.Color(BLUE), new THREE.Color(PINK)] as const
+  for (let i = 0; i < RULES.teamMax; i++) discs.setColorAt(i, tint[0])
   const bus = busModel(), busMesh = bus.root
   const doors = [-1, 1].map(s => { const m = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3aa6ff, transparent: true, opacity: 0.3, depthWrite: false })); m.userData['s'] = s; return m })
   const campMesh = campModel(), crate = supplyModel()
@@ -54,9 +60,9 @@ async function play(): Promise<void> {
   const feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), shadeMaterial(0.42), 90)
   feet.frustumCulled = false
   feet.renderOrder = 1
-  ring.renderOrder = discs.renderOrder = 2
+  for (const m of [...rings, discs]) m.renderOrder = 2
   const flareLight = new THREE.PointLight(0x3aa6ff, 0, 8, 1.2), busLight = new THREE.PointLight(0xfff0d0, 0, 12, 1.2)
-  stage.scene.add(ring, discs, busMesh, ...doors, campMesh, crate, cells, meds, feet, flareLight, busLight)
+  stage.scene.add(...rings, discs, busMesh, ...doors, campMesh, crate, cells, meds, feet, flareLight, busLight)
 
   // ---------- the run ----------
   let sim = new Sim(9), demo = true, name = '', run: board.Run | null = null, endAt = 0, clock = 0, acc = 0, stop = 0, slow = 0, groanAt = 0, liveAt = 0
@@ -71,6 +77,18 @@ async function play(): Promise<void> {
   let beat = 0
   /** Someone else has the wheel: everything waits for them. */
   let pass: { at: number; from: number; held: boolean } | null = null
+
+  /** Seconds of this trip with two people driving, and whether anybody has been told that two can. */
+  let paired = 0, invited = false, inviteAt = 0
+  /** Who was driving a moment ago, and whether somebody was waiting to: when that changes, someone needs to be told. */
+  let wheel: { duo: boolean; asked: boolean; who: (number | null)[] } = { duo: false, asked: false, who: [] }
+  /** Everyone with a hand on the controls. */
+  const drivers = () => { const d = sim.seats.filter(p => p !== null); return d.length ? d : [sim.leader] }
+  /** Where the game is happening: at the driver, or halfway between the two. */
+  function heart(): { x: number; z: number; vx: number; vz: number } {
+    const d = drivers(), mean = (k: 'x' | 'z' | 'vx' | 'vz') => d.reduce((n, p) => n + p[k], 0) / d.length
+    return d.length > 1 ? { x: mean('x'), z: mean('z'), vx: mean('vx'), vz: mean('vz') } : d[0]!
+  }
 
   /** Whose turn it is, and where. The attract screen plays exactly the trip you are about to take. */
   function turn(): { place: Place; lead: Cls } {
@@ -100,7 +118,8 @@ async function play(): Promise<void> {
     storm.clear()
     pass = null
     $('pass').hidden = true
-    endAt = 0; acc = 0; stop = 0; slow = 0; noteT = 0
+    endAt = 0; acc = 0; stop = 0; slow = 0; noteT = 0; passAt = 0; inviteAt = 0
+    wheel = { duo: false, asked: false, who: [] }
     stage.flat = 0; stage.hurt = 0; stage.shake = 0
     stage.wide = rideBack()
     stage.eye.set(sim.ride ? sim.bus!.x + sim.bus!.dir * rideAhead() : sim.leader.x, 0.9, sim.leader.z)
@@ -118,6 +137,7 @@ async function play(): Promise<void> {
 
   function attract(): void {
     daily = TODAY
+    hands.clear()
     const { place, lead } = turn(), road = board.daily(), mine = board.topToday()[0]
     enter(trip(place, lead), true)
     $('daily').hidden = TODAY || BOOTH
@@ -133,6 +153,8 @@ async function play(): Promise<void> {
     name = board.newName()
     beat = (daily ? board.topToday() : board.top())[0]?.score ?? 0
     run = { id: `${Date.now()}`, name, score: 0, saved: 0, t: 0, at: Date.now(), road: [], lead, streak: 0 }
+    hands.clear()
+    paired = 0; invited = false
     enter({ ...trip(place, lead, null, daily ? board.daily().seed : null), booth: BOOTH }, false)
     say(daily ? `Today's road, ${STOP[place].name}` : STOP[place].name, daily ? 'The same for everyone, until midnight' : 'They shoot on their own', 2.4)
   }
@@ -140,6 +162,8 @@ async function play(): Promise<void> {
   /** The bus stops again, somewhere else. */
   function ride(): void {
     const place = after(sim.place), how = sim.onward(place), up = how.squad.filter(c => !sim.team.some(p => p.cls === c)).map(c => CAST[c].name)
+    if (sim.swapped) hands.turn()
+    hands.settle(6)
     enter(how, false)
     say(up.length ? `${list(up)} ${up.length > 1 ? 'take' : 'takes'} the empty ${up.length > 1 ? 'places' : 'place'}` : `On the way to ${STOP[place].name.replace('The', 'the')}`, 'Steer the bus', 2.6)
     sound.horn()
@@ -157,7 +181,7 @@ async function play(): Promise<void> {
   }
   const goesOn = () => sim.over === 'out' && !BOOTH
 
-  const hands = new Hands(stage.canvas, $('stick'), () => {
+  const hands = new Hands(stage.canvas, document.querySelector<HTMLElement>('.stick')!, () => {
     if (!ready) return
     sound.wake()
     if (pass) { if (!pass.held && performance.now() / 1000 - pass.at > 0.35) go() }
@@ -171,25 +195,22 @@ async function play(): Promise<void> {
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
-  let padHeld = true
   const cards = new Cards($('cards'), stage.renderer, i => {
     const p = sim.pick(i)
     if (p) note(p.name, 1.2)
   })
   function choosing(): void {
     cards.step()
-    // On a gamepad: a push sideways moves the mark, the main button takes it.
-    const push = hands.pad && Math.abs(hands.x) > 0.5
-    if ((push || hands.button) && !padHeld) { if (hands.button) cards.take(cards.choice); else cards.mark(cards.choice + Math.sign(hands.x)) }
-    padHeld = push || hands.button
+    const n = hands.nudge()
+    if (n === 'take') cards.take(cards.choice); else if (n) cards.mark(cards.choice + n)
   }
 
   // ---------- the wheel changes hands ----------
   function handOver(): void {
     const L = sim.leader, c = CAST[L.cls]
-    hands.read()
+    hands.read(0)
     const now = performance.now() / 1000
-    pass = { at: now, from: now, held: hands.x !== 0 || hands.y !== 0 }
+    pass = { at: now, from: now, held: hands.busy }
     $('pass').innerHTML = `<img alt="" src="${cards.face(L.cls)}"><p><small>${sim.team.length > 1 ? `${sim.team.length} of you left` : 'The last one left'}</small><b>You are ${c.name} now</b><span>Pass it on, or keep driving</span></p><i></i>`
     $('pass').hidden = false
     $('note').className = ''
@@ -199,10 +220,10 @@ async function play(): Promise<void> {
   function go(): void {
     pass = null
     $('pass').hidden = true
-    fx.ring(sim.leader.x, sim.leader.z, 0x4fb2ff, 3)
+    fx.ring(sim.leader.x, sim.leader.z, BLUE, 3)
   }
   function waiting(): void {
-    const t = performance.now() / 1000 - pass!.from, still = hands.x !== 0 || hands.y !== 0
+    const t = performance.now() / 1000 - pass!.from, still = hands.busy
     // Never let go: the same person is driving, and does not want to wait. Let go: it is being handed over.
     if (pass!.held && !still) { pass!.held = false; pass!.at = performance.now() / 1000 }
     else if (!pass!.held && still && performance.now() / 1000 - pass!.at > 0.35) { go(); return }
@@ -228,6 +249,15 @@ async function play(): Promise<void> {
     s.textContent = who
     $('note').prepend(s)
   }
+  /** A word for one of the two people driving, in the colour of their seat. */
+  function tell(seat: number, text: string, who = '', t = 2.4): void {
+    if (demo) return
+    if (who) say(who, '', t); else note('', t)
+    const b = document.createElement('b')
+    b.className = SEAT[seat]!
+    b.textContent = text
+    $('note').append(b)
+  }
   const list = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? ''
   /** Points, where they were earned. */
   const pops = Array.from({ length: 8 }, () => { const d = document.createElement('div'); d.className = 'pop'; $('marks').append(d); return d })
@@ -247,9 +277,9 @@ async function play(): Promise<void> {
     const more = sim.inside.length + sim.ahead.length
     $('inside').textContent = more ? `${more} more on the bus` : ''
     slot.forEach((d, i) => {
-      const p = sim.team[i]
+      const p = sim.team[i], seat = !p ? -1 : sim.duo ? sim.seats.indexOf(p) : i ? -1 : 0
       d.style.setProperty('--n', `${sim.life}`)
-      d.className = p ? `slot${i ? '' : ' lead'}${p.state === 'aboard' ? ' aboard' : ''}${!sim.climb && p.safe > 0.85 && p.hp < sim.life ? ' hit' : ''}` : 'slot none'
+      d.className = p ? `slot${['', ' lead', ' two'][seat + 1]}${p.state === 'aboard' ? ' aboard' : ''}${!sim.climb && p.safe > 0.85 && p.hp < sim.life ? ' hit' : ''}` : 'slot none'
       d.querySelector('span')!.textContent = p ? CAST[p.cls].name : '\u00a0'
       d.querySelectorAll('i').forEach((q, h) => { q.className = p && h < p.hp ? '' : 'off'; q.hidden = h >= sim.life })
     })
@@ -321,7 +351,7 @@ async function play(): Promise<void> {
       case 'charge': { const z = sim.zeds.find(q => q.id === e.id); if (z && !quiet) { sound.charge(z.kind, pan(z.x, z.z)); once('charge', 'It charges. Step aside', 1.6) } stage.shake = Math.max(stage.shake, 0.35); break }
       case 'bank': if (!quiet) { sound.bank(e.n, e.broken); bank(e.n, e.mult, e.gain, e.broken) } break
       case 'supply': if (!quiet) sound.crate(pan(e.x, e.z)); once('supply', 'Supplies coming down', 2); break
-      case 'opened': { const L = sim.leader; fx.ring(L.x, L.z, 0xffa23f, 3.2); fx.spark(L.x, 0.9, L.z, 0xffc27a, 16); if (quiet) sim.pick(1); else { sound.opened(); sound.level(); hands.drop(); padHeld = true; cards.show(sim.offer!, sim.taken, 'Supplies. Pick one more') } break }
+      case 'opened': { for (const L of drivers()) { fx.ring(L.x, L.z, 0xffa23f, 3.2); fx.spark(L.x, 0.9, L.z, 0xffc27a, 16) } if (quiet) sim.pick(1); else { sound.opened(); sound.level(); hands.rest(); cards.show(sim.offer!, sim.taken, 'Supplies. Pick one more') } break }
       case 'saved': { const p = sim.team.find(q => q.id === e.id); if (p) { fx.ring(p.x, p.z, 0xffffff, 2.6); say(CAST[p.cls].name, 'Not today', 1.6) } slow = Math.max(slow, 0.4); if (!quiet) sound.heal(); break }
       case 'hit': {
         const b = zeds.get(e.id)
@@ -384,6 +414,7 @@ async function play(): Promise<void> {
       case 'rescue': {
         const p = [...sim.team, ...sim.going].find(q => q.id === e.id)
         if (p) { fx.ring(p.x, p.z, 0x4fb2ff, 2.2); fx.spark(p.x, 1, p.z, 0x8fd0ff, 14); pop(e.gain, p.x, 2.2, p.z) }
+        if (!quiet && !invited && !e.ahead) { invited = true; inviteAt = clock + 2.5 }
         say(`${CAST[e.cls].name}, ${CAST[e.cls].gun.toLowerCase()}`, e.ahead ? 'You are full. See you on the bus' : CAST[e.cls].joins[e.id % CAST[e.cls].joins.length]!, 2.4)
         if (!quiet) sound.rescue(e.n)
         break
@@ -395,8 +426,8 @@ async function play(): Promise<void> {
         if (!quiet) { sound.rescue(e.n); sound.item() }
         break
       }
-      case 'item': { const L = sim.leader; fx.spark(L.x, 0.8, L.z, e.kind === 'med' ? 0xffffff : 0x4fc3ff, e.kind === 'med' ? 12 : 3); if (!quiet) { if (e.kind === 'med') sound.heal(); else sound.item() } if (e.kind === 'med') note('Everyone patched up', 1.2); break }
-      case 'level': { const L = sim.leader; fx.ring(L.x, L.z, 0x9fdcff, 3.2); if (quiet) sim.pick(e.level % 3); else { sound.level(); hands.drop(); padHeld = true; cards.show(sim.offer!, sim.taken) } break }
+      case 'item': { const L = drivers().sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z))[0]!; fx.spark(L.x, 0.8, L.z, e.kind === 'med' ? 0xffffff : 0x4fc3ff, e.kind === 'med' ? 12 : 3); if (!quiet) { if (e.kind === 'med') sound.heal(); else sound.item() } if (e.kind === 'med') note('Everyone patched up', 1.2); break }
+      case 'level': { for (const L of drivers()) fx.ring(L.x, L.z, 0x9fdcff, 3.2); if (quiet) sim.pick(e.level % 3); else { sound.level(); hands.rest(); cards.show(sim.offer!, sim.taken) } break }
       case 'perk': for (const p of sim.team) { fx.ring(p.x, p.z, 0x9fdcff, 1.6); fx.spark(p.x, 1, p.z, 0x9fdcff, 6) } if (!quiet) sound.pick(); break
       case 'heal': { const p = sim.team.find(q => q.id === e.id); if (p) fx.spark(p.x, 1.4, p.z, 0xffffff, 6); if (!quiet) sound.heal(); break }
       case 'bus': if (!quiet) { if (e.state === 'waiting') sound.stopped(); else sound.horn() }
@@ -408,6 +439,26 @@ async function play(): Promise<void> {
     }
   }
 
+  /** Somebody joined, somebody left, or somebody's driver fell: with two people in, nothing stops, so a word has to be enough. */
+  function seats(): void {
+    const who = sim.seats.map(p => p?.id ?? null), was = wheel
+    wheel = { duo: sim.duo, asked: sim.pendingSecond, who }
+    if (was.duo && !sim.duo) hands.free(sim.swapped ? 0 : 1)
+    if (demo || sim.climb || sim.over !== 'no') return
+    if (sim.pendingSecond && !was.asked) tell(1, 'Player two joins with the next rescue')
+    if (!sim.duo) return
+    inviteAt = 0
+    sim.seats.forEach((p, i) => {
+      if (was.duo ? was.who[i] === who[i] : i === 0) return
+      const old = was.duo && was.who[i] ? klass.get(was.who[i]!) : undefined, down = old ? `${CAST[old].name} is down` : '', name = `Player ${SEAT[i]}`
+      if (!p) { tell(i, `${name} is back with the next rescue`, down, 3); return }
+      tell(i, `${name} is ${CAST[p.cls].name}`, down || (sim.ride ? 'You both steer the bus' : ''))
+      if (sim.ride) return
+      fx.ring(p.x, p.z, i ? PINK : BLUE, 3)
+      if (down) sound.pass(); else sound.pick()
+    })
+  }
+
   let passAt = 0
   function finish(out: boolean): void {
     endAt = clock
@@ -417,6 +468,7 @@ async function play(): Promise<void> {
     run.road.push({ place: sim.place, score: here, out })
     run.score = sim.score; run.t += Math.floor(sim.t); run.at = Date.now(); run.streak = Math.max(run.streak, sim.best)
     run.saved = out ? sim.fresh : 0
+    if (paired >= PAIR) run.duo = true
     const { rank, record } = board.save(run, sim.kills), day = daily ? board.saveToday(run) : 0
     // Whoever falls stays. Whoever was here before them only leaves once they have been laid to rest.
     if (!daily) board.setCamp(sim.place, out ? (sim.rested === false ? last : null) : { name, n: Math.max(1, sim.rescued), lead: sim.leader.cls })
@@ -424,7 +476,7 @@ async function play(): Promise<void> {
     const el = $('end'), on = goesOn(), next = turn(), face = (c: Cls) => `<img alt="${CAST[c].name}" src="${cards.small[c] ?? ''}">`
     const line = (n: number, what: string) => n ? `<li><b>${n.toLocaleString('en-US')}</b><span>${what}</span></li>` : ''
     el.innerHTML = `<h2>${saved + inside.length === LEADS.length ? 'All ten' : COUNT[saved]} made the bus</h2>${saved + inside.length ? `<div class="crew">${sim.team.map(p => face(p.cls)).join('')}${inside.length ? `<div><span>${out ? 'Inside' : 'Safe on the bus'}</span>${inside.map(face).join('')}</div>` : ''}</div>` : ''}
-      <div class="big">${sim.score.toLocaleString('en-US')}</div>${board.badgeHtml({ name }, daily ? `Number ${day} today` : rank ? `Number ${rank} on the board` : 'Not on the board')}
+      <div class="big">${sim.score.toLocaleString('en-US')}</div>${board.badgeHtml(run, daily ? `Number ${day} today` : rank ? `Number ${rank} on the board` : 'Not on the board')}
       ${board.roadHtml(run.road, on ? after(sim.place) : undefined)}
       ${record ? `<p class="record">Best ever at ${STOP[sim.place].name}</p>` : ''}
       <ul class="sum">${line(got.bus, `${saved + sim.ahead.length} got on the bus`)}${line(got.full, 'nobody missing')}${line(got.dead, `${sim.kills} put down${sim.best >= 5 ? `, ${sim.best} in a row` : ''}`)}${line(got.rest, `${last?.name ?? 'Someone'} at rest`)}${line(got.found, `${sim.rescued} found`)}${line(got.road + Math.floor(sim.t), 'cans, crates and time')}</ul>
@@ -506,12 +558,12 @@ async function play(): Promise<void> {
     cells.count = nc; meds.count = nm
     cells.instanceMatrix.needsUpdate = meds.instanceMatrix.needsUpdate = true
 
-    const L = sim.leader
-    ring.visible = discs.visible = sim.team.length > 0 && !sim.ride && !sim.climb
-    ring.position.set(L.x, 0.04, L.z)
-    discs.count = Math.max(0, sim.team.length - 1)
-    for (let i = 1; i < sim.team.length; i++) discs.setMatrixAt(i - 1, M4.makeTranslation(sim.team[i]!.x, 0.035, sim.team[i]!.z))
-    discs.instanceMatrix.needsUpdate = true
+    const L = heart(), lead = drivers(), rest = sim.team.filter(p => !lead.includes(p)), flat = sim.team.length > 0 && !sim.ride && !sim.climb
+    rings.forEach((ring, i) => { const p = sim.duo ? sim.seats[i] : i ? null : sim.leader; ring.visible = flat && !!p; if (p) ring.position.set(p.x, 0.04, p.z) })
+    discs.visible = flat
+    discs.count = rest.length
+    rest.forEach((p, i) => { discs.setMatrixAt(i, M4.makeTranslation(p.x, 0.035, p.z)); discs.setColorAt(i, tint[sim.duo ? sim.groupOf(p) : 0]) })
+    discs.instanceMatrix.needsUpdate = discs.instanceColor!.needsUpdate = true
 
     let nf = 0
     const foot = (x: number, z: number, r: number) => { if (nf < 90) feet.setMatrixAt(nf++, M4.compose(v.set(x, 0.025, z), q.identity(), new THREE.Vector3(r, 1, r))) }
@@ -519,7 +571,7 @@ async function play(): Promise<void> {
     for (const z of sim.zeds) foot(z.x, z.z, isBoss(z.kind) ? 2 : z.kind === 'bloat' || z.kind === 'diver' || z.kind === 'climber' ? 0.95 : z.kind === 'stilt' ? 0.8 : 0.55)
     feet.count = nf
     feet.instanceMatrix.needsUpdate = true
-    stage.crowd(sim.climb ? sim.team.filter(p => p.state !== 'aboard') : sim.team, sim.zeds.map(z => ({ x: z.x, z: z.z, r: isBoss(z.kind) ? 2.2 : 0.75 })), sim.ride ? bus.top : 0)
+    stage.crowd([...lead, ...rest].filter(p => sim.team.includes(p) && !(sim.climb && p.state === 'aboard')), sim.zeds.map(z => ({ x: z.x, z: z.z, r: isBoss(z.kind) ? 2.2 : 0.75 })), sim.ride ? bus.top : 0, lead.length)
 
     const lost = sim.lost[0]
     flareLight.intensity = lost ? 4.5 + Math.sin(clock * 23) * 1.2 : 0
@@ -616,7 +668,18 @@ async function play(): Promise<void> {
     slots()
     noteT -= dt
     if (noteT <= 0) $('note').className = ''
+    if (inviteAt && clock > inviteAt && noteT <= 0) { inviteAt = 0; note('Somebody beside you? They can drive too', 3) }
     if (sim.t > 7 && !sim.stop && sim.zeds.length > 1 && noteT <= 0) once('stop', 'Stand still and they fire faster', 2.6)
+  }
+
+  /** Both hands, for the rules. One person often starts with the arrows and goes on with WASD: until there is somebody else to drive, only two hands moving at once are two people. */
+  function steer(): [Input, Input?] {
+    const alone = !sim.duo && !sim.swapped && !sim.pendingSecond
+    if (alone) hands.settle(sim.team.length > 1 ? 6 : 1)
+    const one = stage.toGround(hands.one.x, hands.one.y), two = hands.two && stage.toGround(hands.two.x, hands.two.y)
+    if (!two) return [one]
+    const still = !one.x && !one.z
+    return !alone || sim.team.length > 1 || !still && (two.x || two.z) ? [one, two] : [still ? two : one]
   }
 
   let frozen = false
@@ -627,21 +690,23 @@ async function play(): Promise<void> {
     slow = Math.max(0, slow - dt)
     const speed = stop > 0 ? 0.04 : slow > 0 ? 0.35 : 1
     acc += Math.min(dt, 0.1) * speed
-    hands.read()
+    hands.read(sim.offer || pass ? 0 : dt)
+    hands.dress(sim.duo && !demo ? sim.swapped ? ['two', 'one'] : SEAT : null)
     if (sim.offer) { acc = 0; passAt = passAt && clock + 0.2; choosing(); return }
-    if (passAt && clock > passAt && !endAt) { passAt = 0; handOver() }
+    if (passAt && clock > passAt && !endAt) { passAt = 0; if (!sim.duo) handOver() }
     if (pass) { acc = 0; waiting(); return }
     while (acc >= STEP && !sim.offer) {
       acc -= STEP
-      const g = stage.toGround(hands.x, hands.y)
-      const input: Input = demo ? pilot(sim, 0.75, clock) : g
-      sim.step(STEP, input)
+      const [one, two] = demo ? [pilot(sim, 0.75, clock)] : steer()
+      sim.step(STEP, one, two)
       for (const e of sim.events) react(e)
       sim.events.length = 0
+      seats()
+      if (sim.duo && !demo) paired += STEP
     }
-    const back = rideBack()
+    const back = sim.duo && !sim.ride ? stage.fit(sim.team.filter(p => p.state === 'team')) : rideBack()
     stage.wide += (back - stage.wide) * (1 - Math.exp(-dt * 2.5))
-    const L = sim.ride ? { x: sim.bus!.x + sim.bus!.dir * rideAhead(), z: sim.bus!.z * 0.5, vx: 0, vz: 0 } : sim.leader, lead = demo ? 0 : 0.28, k = 1 - Math.exp(-dt * (sim.ride ? 9 : 5))
+    const L = sim.ride ? { x: sim.bus!.x + sim.bus!.dir * rideAhead(), z: sim.bus!.z * 0.5, vx: 0, vz: 0 } : heart(), lead = demo ? 0 : 0.28, k = 1 - Math.exp(-dt * (sim.ride ? 9 : 5))
     stage.eye.x += (L.x + L.vx * lead - stage.eye.x) * k
     stage.eye.z += (L.z + L.vz * lead - stage.eye.z) * k
     place(dt * (stop > 0 ? 0.1 : speed))
@@ -662,7 +727,7 @@ async function play(): Promise<void> {
   let busWas = 0, walked = 0, whereWas = { x: 0, z: 0 }, callAt = 0
   /** What the ears need to know, every frame, even while the cards are out. */
   function hear(dt: number): void {
-    const L = sim.leader, b = sim.bus, playing = !demo && !endAt, danger = playing && !sim.ride && (!!sim.peril && !sim.peril.done || sim.zeds.some(z => isBoss(z.kind)))
+    const L = heart(), b = sim.bus, playing = !demo && !endAt, danger = playing && !sim.ride && (!!sim.peril && !sim.peril.done || sim.zeds.some(z => isBoss(z.kind)))
     sound.music({ heat: playing ? Math.min(1, sim.t / 100 + sim.missed * 0.12) : 0, danger, hush: !!sim.offer || !!pass, soft: !playing, on: demo || !endAt || clock - endAt > (sim.over === 'dead' ? 8 : 5), missed: playing ? sim.missed : 0 })
     const v = b && dt > 0 ? Math.min(16, Math.abs(b.x - busWas) / dt) : 0
     busWas = b?.x ?? 0

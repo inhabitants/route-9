@@ -3,8 +3,8 @@ import { type Place, PLACES, STOP } from './places'
 import { type Cls, LEADS } from './sim'
 
 /** One trip down the road. It is saved at every stop, so a trip is one line on the board however long it gets. */
-export interface Run { id: string; name: string; score: number; saved: number; t: number; at: number; road: { place: Place; score: number; out: boolean }[]; lead: Cls; streak: number }
-export interface Best { name: string; score: number; lead: Cls; at: number }
+export interface Run { id: string; name: string; score: number; saved: number; t: number; at: number; road: { place: Place; score: number; out: boolean }[]; lead: Cls; streak: number; /** Two people drove it. */ duo?: boolean }
+export interface Best { name: string; score: number; lead: Cls; at: number; duo?: boolean }
 interface Day { day: string; saved: number; kills: number; trips: number }
 const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', FACES = 'route9.faces', TURN = 'route9.turn', DAILY = 'route9.today'
 const ROWS = 8
@@ -29,7 +29,7 @@ export function save(run: Run, kills: number): { rank: number; record: boolean }
   const list = [...top().filter(r => r.id !== run.id), run].sort((a, b) => b.score - a.score || a.at - b.at), rank = list.indexOf(run) + 1
   write(KEY, list.slice(0, ROWS))
   const here = run.road[run.road.length - 1]!, all = best(), was = all[here.place], record = here.score > (was?.score ?? 0)
-  if (record) { all[here.place] = { name: run.name, score: here.score, lead: run.lead, at: run.at }; write(BEST, all) }
+  if (record) { all[here.place] = { name: run.name, score: here.score, lead: run.lead, at: run.at, ...(run.duo ? { duo: true } : {}) }; write(BEST, all) }
   const d = today()
   write(DAY, { ...d, saved: d.saved + run.saved, kills: d.kills + kills, trips: d.trips + (run.road.length === 1 ? 1 : 0) })
   wire?.postMessage({ type: 'run', id: run.id })
@@ -73,8 +73,10 @@ const SIGN: Record<Place, string> = {
   snow: '<path d="M37 14 70 84H4ZM69 38l27 46H79L60 52Z"/>',
 }
 export const sign = (p: Place) => `<svg viewBox="0 0 100 100" aria-label="${STOP[p].name}">${SIGN[p]}</svg>`
+/** A name, with a small 2 if two people drove. */
+const who = (r: { name: string; duo?: boolean }) => `${r.name}${r.duo ? '<sup>2</sup>' : ''}`
 /** The sticker everybody gets at the door. */
-export const badgeHtml = (r: { name: string; score?: number }, note = '') => `<span class="badge"><i>Hello, I am</i><b>${r.name}</b><small>${note || num(r.score ?? 0)}</small></span>`
+export const badgeHtml = (r: { name: string; score?: number; duo?: boolean }, note = '') => `<span class="badge"><i>Hello, I am</i><b>${who(r)}</b><small>${note || num(r.score ?? 0)}</small></span>`
 
 /** The road so far, one sign per stop, and the one ahead. */
 export function roadHtml(road: Run['road'], next?: Place): string {
@@ -90,8 +92,8 @@ export function showBoard(el: HTMLElement): void {
     const rows = top(), recs = best(), d = today()
     el.innerHTML = `<h1>Route 9</h1>
       <ol class="rows">${rows.map((r, i) => `<li class="${r.id === fresh ? 'new' : ''}"><span>${i + 1}</span>${face(r.lead)}${badgeHtml(r)}<em>${r.road.slice(-6).map(s => `<i class="${s.out ? '' : 'fell'}">${sign(s.place)}</i>`).join('')}</em><b>${num(r.score)}</b></li>`).join('') || '<li class="empty">The road is empty. Be the first.</li>'}</ol>
-      <aside><h2>Best at each stop</h2>${PLACES.map(p => { const b = recs[p]; return `<div class="stop">${sign(p)}<p>${STOP[p].name}<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${b.name}</small>` : ''}</div>` }).join('')}
-        ${(() => { const t = daily(), b = topToday()[0]; return `<div class="stop daily">${sign(t.place)}<p>Today's road<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${b.name}</small>` : face(t.lead)}</div>` })()}
+      <aside><h2>Best at each stop</h2>${PLACES.map(p => { const b = recs[p]; return `<div class="stop">${sign(p)}<p>${STOP[p].name}<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : ''}</div>` }).join('')}
+        ${(() => { const t = daily(), b = topToday()[0]; return `<div class="stop daily">${sign(t.place)}<p>Today's road<b>${b ? num(b.score) : 'Open'}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : face(t.lead)}</div>` })()}
         <p class="day"><b>${num(d.saved)}</b> on the bus today<br><b>${num(d.kills)}</b> put down</p></aside>
       <p class="live"><span id="now">Waiting for the next driver</span><span><b>Sint</b>.fyi</span></p>`
   }

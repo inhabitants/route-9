@@ -153,14 +153,23 @@ export class Stage {
   /** Metres of road on each side of the middle of the screen. */
   get across(): number { return Math.tan(LENS / 2 * Math.PI / 180) * this.far * this.camera.aspect / this.right.x }
 
+  /** How many steps back the camera takes to keep all of these in the picture, clear of its edges. */
+  fit(who: { x: number; z: number }[]): number {
+    const high = Math.tan(LENS / 2 * Math.PI / 180) * this.far, wide = high * this.camera.aspect
+    return Math.min(1.45, who.reduce((k, p) => {
+      const x = p.x - this.eye.x, z = p.z - this.eye.z
+      return Math.max(k, (Math.abs(x * this.right.x + z * this.right.z) + 1.1) / wide, (Math.abs(x * this.ahead.x + z * this.ahead.z) * Math.sin(EL) + 1.6) / (high * 0.75))
+    }, 1))
+  }
+
   /** Ground point to CSS pixels. */
   toScreen(x: number, y: number, z: number): { x: number; y: number } {
     const v = new THREE.Vector3(x, y, z).project(this.camera)
     return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }
   }
 
-  /** Who the grass bends for, and who the trees get out of the way for. `up`: how high they stand, on the roof of the bus. */
-  crowd(team: { x: number; z: number }[], others: { x: number; z: number; r: number }[], up = 0): void {
+  /** Who the grass bends for, and who the trees get out of the way for. `up`: how high they stand, on the roof of the bus. `lead`: how many of them, from the first, are driving. */
+  crowd(team: { x: number; z: number }[], others: { x: number; z: number; r: number }[], up = 0, lead = 1): void {
     const v = new THREE.Vector3(), px = this.h / (2 * Math.tan(LENS / 2 * Math.PI / 180))
     AIR.uSee.value.forEach((s, i) => {
       const p = team[i]
@@ -168,7 +177,7 @@ export class Stage {
       v.set(p.x, 1 + up, p.z)
       const d = v.distanceTo(this.camera.position)
       v.project(this.camera)
-      s.set((v.x + 1) / 2 * this.w, (v.y + 1) / 2 * this.h, d, (i ? 1.25 : 2) * px / d)
+      s.set((v.x + 1) / 2 * this.w, (v.y + 1) / 2 * this.h, d, (i < lead ? 2 : 1.25) * px / d)
     })
     const near = [...team.map(p => ({ x: p.x, z: p.z, r: 0.75 })), ...others.map(o => ({ ...o, d: Math.hypot(o.x - this.eye.x, o.z - this.eye.z) })).sort((a, b) => a.d - b.d)]
     AIR.uWho.value.forEach((s, i) => { const o = near[i]; if (o && i < WHO) s.set(o.x, o.z, o.r, 0); else s.set(0, 0, 0, 0) })

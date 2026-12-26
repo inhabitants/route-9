@@ -95,7 +95,7 @@ export type Ev =
   | { type: 'rescue'; id: number; cls: Cls; n: number; ahead: boolean; gain: number }
   /** One more on the bus. Without an id: everyone who went on ahead, at once. */
   | { type: 'aboard'; id: number; n: number; gain: number }
-  | { type: 'item'; kind: Item['kind'] }
+  | { type: 'item'; kind: Item['kind']; x: number; z: number }
   | { type: 'level'; level: number }
   | { type: 'perk'; id: PerkId; cls: Cls | null }
   | { type: 'heal'; id: number }
@@ -139,10 +139,11 @@ export class Sim {
   team: Person[] = []
   private drivers: [Person | null, Person | null] = [null, null]
   private groups: [Person[], Person[]] = [[], []]
-  private duo = false
-  private pendingSecond = false
+  /** Two people are driving, or one is and another has asked to. For the screen to read, like `swapped`: seat one is in the second hand. */
+  duo = false
+  pendingSecond = false
   private secondPresent = false
-  private swapped = false
+  swapped = false
   private seatClock = 0
   private lastMove: [number, number] = [0, 0]
   private headingTwo = 0
@@ -408,7 +409,7 @@ export class Sim {
     else if (this.drivers[0] && this.seatClock - this.lastMove[0] >= 6 && this.lastMove[1] > this.lastMove[0]) this.freeSeat(0)
   }
 
-  private groupOf(p: Person): 0 | 1 { return this.groups[1].includes(p) ? 1 : 0 }
+  groupOf(p: Person): 0 | 1 { return this.groups[1].includes(p) ? 1 : 0 }
 
   step(dt: number, input: Input, second?: Input | null): void {
     if (this.over !== 'no' || this.offer) return
@@ -1031,7 +1032,7 @@ export class Sim {
       }
       if (best < 0.45) {
         it.t = -1
-        this.events.push({ type: 'item', kind: it.kind })
+        this.events.push({ type: 'item', kind: it.kind, x: it.x, z: it.z })
         if (it.kind === 'med') {
           for (const p of this.team) p.hp = this.life
         } else {
@@ -1203,7 +1204,7 @@ export class Sim {
       if (i.kind !== 'cell' || Math.abs(i.x - b.x) > RIDE.nose || Math.abs(i.z - b.z) > wide) return true
       this.cells++
       this.pay('road', 2)
-      this.events.push({ type: 'item', kind: 'cell' })
+      this.events.push({ type: 'item', kind: 'cell', x: i.x, z: i.z })
       return false
     })
     if (this.chain.n && (this.chain.t -= dt) <= 0) this.bank(false)

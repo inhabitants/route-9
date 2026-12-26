@@ -1,4 +1,4 @@
-:root{--blue:#1763b8;--sky:#4fb2ff;--paper:#f2f5f7;--sand:#d9b384;--red:#e2452f;--ink:#17161a;--sheet:#f4eee0;--text:var(--ink);--halo:#f4eee0;--veil:#f4eee0d9;--soft:#4d4a4c}
+:root{--blue:#1763b8;--sky:#4fb2ff;--pink:#ff7ac6;--paper:#f2f5f7;--sand:#d9b384;--red:#e2452f;--ink:#17161a;--sheet:#f4eee0;--text:var(--ink);--halo:#f4eee0;--veil:#f4eee0d9;--soft:#4d4a4c}
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;background:var(--sheet);color:var(--paper);font:600 18px/1.15 'Barlow Condensed',sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -20,6 +20,7 @@ canvas{position:fixed;inset:0;display:block;touch-action:none}
 .slot i{display:inline-block;width:calc(100%/var(--n,3) - 4px);height:7px;margin:5px 4px 0 0;border-radius:2px;background:var(--sky)}
 .slot i.off{background:#17161a26}
 .slot.lead{border-color:var(--sky)}
+.slot.two{border-color:var(--pink)}
 .slot.hit{background:var(--red);color:#fff}
 .slot.none i{visibility:hidden}
 .slot.none{opacity:.42;background:none;border:0;outline:2px dashed #17161a88;outline-offset:-2px}
@@ -28,19 +29,21 @@ canvas{position:fixed;inset:0;display:block;touch-action:none}
 .mark{position:absolute;left:0;top:0;display:flex;align-items:center;gap:6px;font-size:20px;font-weight:700;color:var(--blue);text-shadow:0 0 8px var(--halo),0 0 3px var(--halo);will-change:transform}
 .mark svg{width:30px;height:30px;filter:drop-shadow(0 2px 0 #000a)}
 .mark.camp{color:var(--text);font-size:17px;transform-origin:center}
-#stick{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:3px solid var(--text);opacity:.5;pointer-events:none}
-#stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--text)}
+
+.stick{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:3px solid var(--text);opacity:.5;pointer-events:none}
+.stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:var(--text)}
 section{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center;padding:20px}
 #intro{justify-content:flex-start;padding-top:max(8vh,34px);color:var(--text);background:linear-gradient(var(--veil) 24%,transparent 62%)}
 #intro h1{display:flex;align-items:center;gap:18px;font-size:clamp(64px,15vmin,138px);line-height:.86;font-weight:800;letter-spacing:-.02em}
 #intro h1 svg{height:1.02em;width:auto}
 #intro h1 text{font:800 62px 'Barlow Condensed',sans-serif;fill:var(--paper)}
 .how{font-size:clamp(26px,5vmin,40px);margin-top:14px}
+.pair{font-size:clamp(18px,3vmin,24px);margin-top:6px}
 .go{display:flex;align-items:center;gap:14px;margin-top:20px;font-size:22px;animation:breathe 1.5s ease-in-out infinite alternate}
 kbd{display:inline-block;min-width:36px;padding:6px 0 7px;margin:0 2px;border-radius:6px;background:var(--ink);color:var(--paper);font:700 21px 'Barlow Condensed',sans-serif;border-bottom:4px solid #000}
 @keyframes breathe{to{transform:scale(1.045)}}
 .touch{display:none}
-@media(hover:none){.go .keys{display:none}.touch{display:inline}}
+@media(hover:none){.keys{display:none}.touch{display:inline}}
 ol{list-style:none;padding:0}
 #top3{display:flex;gap:14px}
 .foot{position:absolute;left:26px;right:26px;bottom:max(24px,env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:flex-end;gap:14px}
@@ -137,9 +140,10 @@ ol{list-style:none;padding:0}
 #now{display:flex;align-items:center;gap:1vw}
 #now svg{width:5vh;height:5vh}
 @media(max-width:640px){#score{font-size:32px;top:14px}#chain{top:50px}#chain b{font-size:26px}#chain span{font-size:16px}#who{font-size:19px}.foot{flex-direction:column;align-items:center}#who img{width:60px;height:60px}#who b{font-size:23px}#end{gap:10px}.way{gap:12px}.way li{min-width:76px}.way li+li::before{right:calc(50% + 26px);width:calc(100% - 40px);top:19px}.way svg{width:42px;height:42px}.way b{font-size:21px}.way small{font-size:15px}#end .sum{font-size:21px;gap:6px 16px}#end .camp{font-size:19px}#bus{top:14px;padding:3px 10px 4px;font-size:15px}#bus b{font-size:22px}#sign{top:auto;bottom:4px;right:10px;font-size:15px}
- .slot{width:62px;height:44px;padding:4px 7px 7px}.slot span{font-size:14px}.slot i{height:6px}#squad{gap:5px}.go .keys{display:none}.touch{display:inline}.badge{min-width:98px;padding:0 8px 4px}.badge i{margin:0 -8px 2px;font-size:11px}.badge b{font-size:21px}#top3{gap:8px}.foot{bottom:30px}#low{bottom:30px}}
+ .slot{width:62px;height:44px;padding:4px 7px 7px}.slot span{font-size:14px}.slot i{height:6px}#squad{gap:5px}.keys{display:none}.touch{display:inline}.badge{min-width:98px;padding:0 8px 4px}.badge i{margin:0 -8px 2px;font-size:11px}.badge b{font-size:21px}#top3{gap:8px}.foot{bottom:30px}#low{bottom:30px}}
 @media(max-width:640px){#cards{padding:14px}.hand{flex-direction:column;gap:10px}.hand button{flex:none;display:grid;grid-template-columns:118px 1fr;grid-template-rows:auto auto 1fr auto;padding:0 0 10px;min-height:128px;transform:none}.hand .art{grid-row:1/5;height:calc(100% + 10px);aspect-ratio:auto;margin:0}.hand small{padding-top:9px}.hand small,.hand strong,.hand em,.had{padding-left:12px;padding-right:10px}.hand strong{font-size:25px}.hand em{font-size:18px;margin:3px 0 8px}}
 @media(max-height:560px) and (min-width:641px){.hand .art{aspect-ratio:2/1}.hand em{font-size:17px}.hand strong{font-size:25px}}
+@media(max-height:480px){#intro{padding-top:14px}.how{margin-top:4px}.pair{margin-top:0}.go{margin-top:8px}}
 @media(max-height:480px){#end{gap:5px;padding:8px}#end>*{flex-shrink:0}#end h2{font-size:32px}#end .big{font-size:42px}.crew img{width:40px;height:40px;border-radius:9px}.crew>div{align-items:flex-end}.crew>div span{flex-basis:auto;font-size:15px}.crew>div img{width:30px;height:30px}#end .badge b{font-size:20px}.way{margin-top:2px}.way svg{width:32px;height:32px;padding:6px}.way li+li::before{top:14px;right:calc(50% + 22px);width:calc(100% + clamp(16px,4vw,46px) - 44px)}.way b{font-size:18px;margin-top:2px}.way small{font-size:14px}#end .sum{font-size:15px}#end .sum b{font-size:21px}#end .camp{font-size:15px;max-width:none}#end .again{font-size:18px;margin-top:0;padding-bottom:8px}}
 @media(prefers-reduced-motion:reduce){.go,#board li.new{animation:none}}
 
@@ -154,6 +158,14 @@ ol{list-style:none;padding:0}
 
 /* A hint must not show through behind the three cards. */
 body:has(#cards:not([hidden])) #note { visibility: hidden }
+
+/* Two people, two colours: on the ground, under their portrait, on their stick and on the note that says who they are. */
+.stick.one{border-color:var(--sky);opacity:.85}.stick.one i{background:var(--sky)}
+.stick.two{border-color:var(--pink);opacity:.85}.stick.two i{background:var(--pink)}
+#note b{display:inline-block;margin-top:4px;padding:1px 16px 5px;border-radius:10px;color:var(--ink);text-shadow:none}
+#note b.one{background:var(--sky)}
+#note b.two{background:var(--pink)}
+.badge sup{margin-left:4px;font-size:.6em;line-height:0;color:#1763b8}
 
 /* The wheel changes hands. */
 #pass{background:var(--veil);color:var(--text);z-index:2;gap:0}
