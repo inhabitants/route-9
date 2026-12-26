@@ -4,7 +4,7 @@ A two-minute zombie survivor for people standing in a queue. You only move: the 
 
 **Play it in the browser:** https://patch.gg/games/borderless/route-9
 
-Third version, 26 December 2026: two people can play on one screen, there is a pause menu, and the game speaks English and Portuguese.
+Third version, 26 December 2026: two people can start together on one screen, there is a pause menu, and the game speaks English and Portuguese.
 
 ## Play
 
@@ -37,15 +37,18 @@ A stop lasts two and a half minutes if you catch the first bus, and has its own 
 
 ## Two players, one screen
 
-One of you takes WASD and the other the arrows. Or a gamepad each, or a finger each on the same glass. There is nothing to set up: start a run, and when the second pair of hands moves, that person is in.
+Press **Two players** on the opening screen and the run begins with both of you in it. Each one has their keys at their feet until they move: WASD in blue, the arrows in pink. A gamepad each works too, and so does a finger each on the same glass.
+
+Or step in later: when the second pair of hands moves, that person is in.
 
 - **The squad splits in two.** Blue ring for one, pink ring for the other. The others are shared out between you, and each group walks, stands and fires with its own driver: one can hold still at full fire while the other goes for somebody alive.
-- **With one person in the squad,** the second player gets the next one you rescue.
-- **You stay within 8 metres** of each other, so nobody leaves the picture.
+- **With one person in the squad,** move at the same time and somebody walks in for the second player. It happens once a trip. After that, the second player gets the next one you rescue.
+- **You stay within 11 metres** of each other, so nobody leaves the picture.
 - **If you fall,** you take over somebody else at once and the game goes on. With nobody left to take, you come back at the next rescue.
 - **Hands off for 6 seconds** while the other one plays, and one person drives them all again.
 - **The bus** opens for either of you, both of you steer it, and either of you picks the upgrade.
-- **More of the dead come** while two are playing. A run with two in it for 30 seconds or more has a small 2 beside its name on the scoreboard.
+- **The road is the same** for one and for two: the same dead, the same upgrades, the same bus. A run that two people started, or played for 30 seconds, has a small 2 beside its name on the scoreboard.
+- **After a run with two,** moving starts the next one with two.
 
 ## At an event
 
@@ -66,7 +69,8 @@ npm install
 npm run dev      # http://localhost:5308
 npm run build    # one self-contained dist/index.html
 npm run check    # bots play every stop, every leader and whole trips, and print how hard it is
-npm run check -- 60 duo          # two bots on one squad against one bot alone, 60 runs each. Fails if two people have it much easier or harder
+npm run check -- 60 duo          # two bots on one squad against one bot alone, 60 runs each. Fails if two people have it much harder
+npm run check -- 60 pair         # the same, with the two of them in it from the first step
 sh check/listen.sh band shore    # writes a song to .shots/sound as a wav, with its loudness and tuning
 ```
 

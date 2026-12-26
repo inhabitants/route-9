@@ -12,11 +12,11 @@ import { Fx } from './fx'
 import { paintMaterial } from './look'
 import { loadModels, type ModelName } from './models'
 import { Hands } from './input'
-import { Menu } from './menu'
+import { HANDS, Menu } from './menu'
 import { after, type Place, PLACES, STOP } from './places'
 import { depth } from './map'
 import { busModel, campModel, cellGeometry, medMesh, shadeMaterial, supplyModel, THINGS } from './props'
-import { angle, isBoss, LEADS, pilot, RULES, Sim, streak, trip, type Cls, type Ev, type Input, type Trip, ZED, type Zed } from './sim'
+import { angle, isBoss, LEADS, pair, pilot, RULES, Sim, streak, trip, type Cls, type Ev, type Input, type Trip, ZED, type Zed } from './sim'
 import { Sound } from './sound'
 import { Stage, VIEW } from './stage'
 import { Storm } from './storm'
@@ -92,6 +92,9 @@ async function play(): Promise<void> {
     return d.length > 1 ? { x: mean('x'), z: mean('z'), vx: mean('vx'), vz: mean('vz') } : d[0]!
   }
 
+  /** Two people have started and at least one of them has not moved yet. */
+  let hinting = false
+
   /** Whose turn it is, and where. The attract screen plays exactly the trip you are about to take. */
   function turn(): { place: Place; lead: Cls } {
     if (daily) return board.daily()
@@ -120,9 +123,10 @@ async function play(): Promise<void> {
     storm.clear()
     pass = null
     ending = null
+    hinting = false
     $('pass').hidden = true
     endAt = 0; acc = 0; stop = 0; slow = 0; noteT = 0; passAt = 0; inviteAt = 0
-    wheel = { duo: false, asked: false, who: [] }
+    wheel = { duo: sim.duo, asked: false, who: sim.seats.map(p => p?.id ?? null) }
     stage.flat = 0; stage.hurt = 0; stage.shake = 0
     stage.wide = rideBack()
     stage.eye.set(sim.ride ? sim.bus!.x + sim.bus!.dir * rideAhead() : sim.leader.x, 0.9, sim.leader.z)
@@ -160,17 +164,20 @@ async function play(): Promise<void> {
     $('top3').innerHTML = (TODAY ? board.topToday() : board.top()).slice(0, 3).map(r => `<li>${board.badgeHtml(r)}</li>`).join('')
   }
 
-  /** A new trip. */
-  function start(): void {
+  /** A new trip, for one or for two. */
+  function start(two = false): void {
     const { place, lead } = turn()
     if (!daily) board.nextTurn()
     name = board.newName()
     beat = (daily ? board.topToday() : board.top())[0]?.score ?? 0
     run = { id: `${Date.now()}`, name, score: 0, saved: 0, t: 0, at: Date.now(), road: [], lead, streak: 0 }
-    hands.clear()
-    paired = 0; invited = false
-    enter({ ...trip(place, lead, null, daily ? board.daily().seed : null), booth: BOOTH }, false)
-    say(daily ? t('Today\'s road, {place}', spot(place)) : spot(place).place, t(daily ? 'The same for everyone, until midnight' : 'They shoot on their own'), 2.4)
+    const how = trip(place, lead, null, daily ? board.daily().seed : null)
+    if (two) hands.pair(); else hands.clear()
+    paired = 0; invited = two
+    enter({ ...(two ? pair(how) : how), booth: BOOTH }, false)
+    hinting = two
+    if (two) hints.forEach((d, i) => { d.innerHTML = `<b>${CAST[sim.team[i]!.cls].name}</b>${HANDS[i]!}` })
+    say(daily ? t('Today\'s road, {place}', spot(place)) : spot(place).place, t(daily ? 'The same for everyone, until midnight' : two && matchMedia('(hover:none)').matches ? 'A finger each' : 'They shoot on their own'), 2.4)
   }
 
   /** The bus stops again, somewhere else. */
@@ -194,13 +201,15 @@ async function play(): Promise<void> {
     blink = window.setTimeout(() => { go(); blink = 0; requestAnimationFrame(() => requestAnimationFrame(() => { $('veil').className = '' })) }, 230)
   }
   const goesOn = () => sim.over === 'out' && !BOOTH
+  /** Two people who have just played start the next one together too. */
+  const again = () => start(!!run?.duo)
 
   const hands = new Hands(stage.canvas, document.querySelector<HTMLElement>('.stick')!, () => {
     if (!ready) return
     sound.wake()
     if (pass) { if (!pass.held && performance.now() / 1000 - pass.at > 0.35) go() }
-    else if (demo) start()
-    else if (endAt && clock - endAt > 1.3) through(goesOn() ? ride : start)
+    else if (demo) { if (!blink) start() }
+    else if (endAt && clock - endAt > 1.3) through(goesOn() ? ride : again)
   })
   /** Nothing to press but this: the same road as everyone else today. */
   const today = () => { if (!ready || !demo || $('daily').hidden || blink) return; sound.wake(); daily = true; through(start) }
@@ -224,6 +233,7 @@ async function play(): Promise<void> {
       if (p && !demo && left > 1) sound.peril(p.kind, left)
     },
     leave() { through(() => { attract(); menu.close() }) },
+    pair() { through(() => { start(true); menu.close() }) },
     spoke() {
       if (demo) opening()
       named()
@@ -236,7 +246,7 @@ async function play(): Promise<void> {
     },
   })
   $('pause').addEventListener('click', () => menu.show())
-  $('pair').addEventListener('click', () => { if (demo) menu.show('two') })
+  $('pair').addEventListener('click', () => { if (!ready || !demo || blink) return; sound.wake(); through(() => start(true)) })
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
@@ -337,6 +347,8 @@ async function play(): Promise<void> {
   const mark = (html: string, cls = '') => { const d = document.createElement('div'); d.className = 'mark ' + cls; d.innerHTML = html; d.hidden = true; $('marks').append(d); return d }
   const ARROW = '<svg viewBox="0 0 30 30"><path d="M29 15 2 25l6-10L2 5Z" fill="#4fb2ff" stroke="#f2f5f7" stroke-width="2"/></svg><span></span>'
   const lostMark = mark(ARROW), busMark = mark(ARROW), crateMark = mark(ARROW.replace('#4fb2ff', '#ff8a1f'), 'crate'), campMark = mark('', 'camp'), tag = mark('', 'tag'), tagMark = mark(ARROW.replace('#4fb2ff', '#e2452f'), 'who')
+  /** Two people start together: each has their keys at their feet until they move. */
+  const hints = SEAT.map(c => mark('', `hint ${c}`))
   function point(d: HTMLElement, x: number, z: number, text: string): void {
     const s = stage.toScreen(x, 1, z), W = innerWidth, H = innerHeight, m = 54, bottom = H - 120
     const off = s.x < m || s.x > W - m || s.y < 80 || s.y > bottom
@@ -518,7 +530,7 @@ async function play(): Promise<void> {
     run.road.push({ place: sim.place, score: here, out })
     run.score = sim.score; run.t += Math.floor(sim.t); run.at = Date.now(); run.streak = Math.max(run.streak, sim.best)
     run.saved = out ? sim.fresh : 0
-    if (paired >= PAIR) run.duo = true
+    if (paired >= PAIR || sim.guest) run.duo = true
     const { rank, record } = board.save(run, sim.kills), day = daily ? board.saveToday(run) : 0
     // Whoever falls stays. Whoever was here before them only leaves once they have been laid to rest.
     if (!daily) board.setCamp(sim.place, out ? (sim.rested === false ? last : null) : { name, n: Math.max(1, sim.rescued), lead: sim.leader.cls })
@@ -531,7 +543,7 @@ async function play(): Promise<void> {
       ${record ? `<p class="record">${t('Best ever at {the}', spot(sim.place))}</p>` : ''}
       <ul class="sum">${line(got.bus, t('{n} got on the bus', { n: saved + sim.ahead.length }))}${line(got.full, t('nobody missing'))}${line(got.dead, t(sim.best >= 5 ? '{n} put down, {best} in a row' : '{n} put down', { n: sim.kills, best: sim.best }))}${line(got.rest, t('{name} at rest', { name: last?.name ?? t('Someone') }))}${line(got.found, t('{n} found', { n: sim.rescued }))}${line(got.road + Math.floor(sim.t), t('cans, crates and time'))}</ul>
       ${out ? '' : daily ? '' : `<p class="camp">${t('{name} gets back up. The next player at {the} meets them, wearing your name.', { name: CAST[sim.leader.cls].name, ...spot(sim.place) })}</p>`}
-      <p class="again">${on ? t('Move to ride on') : daily ? t('Move to try it again') : t('Move to play: {place}, as {name}', { ...spot(next.place), name: CAST[next.lead].name })}<i style="animation-duration:${LINGER}s;animation-delay:${endAt - clock}s"></i></p>` }
+      <p class="again">${on ? t('Move to ride on') : daily ? t('Move to try it again') : t('Move to play: {place}, as {name}', { ...spot(next.place), name: list((run!.duo ? pair(trip(next.place, next.lead)).squad : [next.lead]).map(c => CAST[c].name)) })}<i style="animation-duration:${LINGER}s;animation-delay:${endAt - clock}s"></i></p>` }
     ending()
     setTimeout(() => { if (endAt && !demo) { el.hidden = false; $('hud').hidden = true } }, out ? 700 : 1100)
   }
@@ -674,6 +686,15 @@ async function play(): Promise<void> {
       if (on) tagMark.hidden = true; else point(tagMark, n.x, n.z, last?.name ?? '')
       campMark.hidden = true
     }
+    if (!sim.duo || hands.sits(0) && hands.sits(1)) hinting = false
+    hints.forEach((d, i) => {
+      const p = sim.seats[i]
+      d.hidden = !hinting || !p || hands.sits(i)
+      if (!p || d.hidden) return
+      const s = stage.toScreen(p.x, 0, p.z), foot = (s.y - stage.toScreen(p.x, 1, p.z).y) * 0.75
+      d.classList.toggle('pads', hands.padded)
+      d.style.transform = `translate(${s.x}px,${s.y + foot}px) translate(-50%,0)`
+    })
     storm.step(sim.peril, dt)
     stage.shake = Math.max(stage.shake, storm.shake)
   }

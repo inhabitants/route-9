@@ -16,6 +16,8 @@ const DEAD = 0.16, REACH = 56
 
 export class Hands {
   private seats: [Source | null, Source | null] = [null, null]
+  /** Whose seat each one is, when two people start together and the screen has told them which keys are theirs. */
+  private kept: [Source | null, Source | null] = [null, null]
   private held = new Set<string>()
   private drags = new Map<Source, Drag>()
   /** Fingers on the glass that are nobody's hand yet. */
@@ -117,8 +119,9 @@ export class Hands {
     }
     if (fresh) this.press()
     for (const s of this.now.keys()) {
-      const free = this.seats.indexOf(null)
-      if (free >= 0 && !this.seats.includes(s)) this.seats[free] = s
+      if (this.seats.includes(s)) continue
+      const own = this.kept.indexOf(s), free = own >= 0 && !this.seats[own] ? own : this.seats.indexOf(null)
+      if (free >= 0) this.seats[free] = s
     }
   }
 
@@ -130,7 +133,13 @@ export class Hands {
   get busy(): boolean { return this.now.size > 0 }
 
   /** Nobody is driving yet. */
-  clear(): void { this.seats = [null, null]; this.home.clear() }
+  clear(): void { this.seats = [null, null]; this.kept = [null, null]; this.home.clear() }
+  /** Nobody is driving yet, and two people are about to. */
+  pair(): void { this.clear(); this.kept = ['wasd', 'arrows'] }
+  /** Has that one moved. */
+  sits(i: number): boolean { return !!this.seats[i] }
+  /** Are there enough gamepads for both. */
+  get padded(): boolean { return this.pads.size > 1 }
   /** That hand has gone, and its place is open. */
   free(i: 0 | 1): void { const s = this.seats[i]; if (s) this.home.delete(s); this.seats[i] = null }
   /** For one person driving: a hand that stopped `after` seconds ago while the other went on has left, and the one that stays comes first. */

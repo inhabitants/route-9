@@ -250,3 +250,28 @@ Both places were taken for 90% to 94% of the time on the road, in the median run
 - **Checked** with a mouse, keys and a simulated gamepad, and at three screen sizes. While the pointer is inside YouTube's player the keys belong to YouTube, so Esc does not go back from there. The Back button and a gamepad do.
 
 **Not known yet:** how it behaves on itch.io itself and on a real phone.
+
+## 26 December 2026, late: two people start together
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **What the person directing said after playing 1.2.0:** this is not good. There is a two-player option, but it only explains how to join. Pressing the arrow says they are in at the next rescue, so two people cannot simply start together.
+- **They were right.** The button on the opening screen opened a page of rules, and a run always began with one person, so the second player had nobody to drive.
+- **Now the button starts the run,** with two people in it. The second one is whoever is next in the queue. Each has their keys at their feet, in their colour, until they move, and those keys are really theirs: whoever moves first no longer decides who is blue.
+- **Stepping in later** works at once too. If both pairs of hands move while there is one person in the squad, somebody walks in. Once a trip, and the run gets the small 2 on the scoreboard, so it is not a free companion for somebody playing alone.
+- **The rules page** is still in the menu, and has a button to start with two.
+- **What a check caught:** the first version brought somebody in for one person who had only gone from WASD to the arrows. Now both pairs of hands have to move at once.
+- **After a run with two,** moving starts the next one with two.
+- **What looking at it changed:** the keys were over their heads, under the words in the middle of the screen. They went to their feet.
+- **What the person directing said after playing it:** the limit on the distance is good, and so is going back to one player by itself, but the area can be a little bigger. It went from 8 to 11 metres. That is as far as a phone held upright can show both groups, with the camera stepping back by a fifth.
+- **And then:** two people do not need a harder road, because playing together is already hard to manage, and the upgrades and the rules are the same. The extra dead that came with a second player are gone, and so is an adjustment made that same hour, after two good bots who started together scored 26% more than one alone.
+- **What that does to the check:** it used to fail when two had it much easier or much harder. Now it only fails when they have it much harder.
+
+| 60 runs each, first stop | On the bus: alone | Two, one steps in later | Two from the start | Median score: alone | Two, one steps in later | Two from the start |
+|---|---|---|---|---|---|---|
+| Clumsy | 88% | 88% | 90% | 2,963 | 2,894 | 3,325 |
+| Average | 97% | 97% | 98% | 3,772 | 3,414 | 3,713 |
+| Good | 98% | 95% | 93% | 3,452 | 2,936 | 4,159 |
+
+Alone, the bots print the same numbers as before, to the last digit.
+
+**Not known yet:** how it plays with two real people. The hands were still bots and simulated controls.

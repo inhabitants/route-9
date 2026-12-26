@@ -44,7 +44,7 @@ export const isBoss = (k: ZKind): boolean => k === 'heap' || k === 'hull' || k =
 const MASS: Partial<Record<ZKind, number>> = { heap: 0.05, hull: 0.05, snowball: 0.09, bloat: 0.3, stilt: 0.3, diver: 0.25, climber: 0.25 }
 
 export const RULES = {
-  teamMax: 5, hp: 3, speed: 4.5, leash: 8,
+  teamMax: 5, hp: 3, speed: 4.5, /** How far apart two people can get. More, and a phone held upright could not show them both. */ leash: 11,
   runFire: 0.5, // on the move the squad fires at half pace: stopping is a choice
   busAt: 95, busStop: 101, busLeaves: 145,
   /** Miss it and there is another: `again` seconds later, and it waits less, and less, and less. */
@@ -127,11 +127,15 @@ export interface Input { x: number; z: number }
 /** Everyone who can be driving when a trip begins. The order is the order of the queue. */
 export const LEADS: Cls[] = ['pistol', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
 /** What a trip carries from one stop to the next. */
-export interface Trip { /** An event floor: the last bus is the last bus. */ booth?: boolean; stop: number; place: Place; squad: Cls[]; /** Everyone on the bus who has no place in the squad yet. */ inside: Cls[]; seen: Cls[]; taken: Taken; level: number; points: number; camp: Camp | null; seed: number | null }
+export interface Trip { /** Two people start it together: there are two to drive from the first step. */ two?: boolean; /** Somebody has already come for the second pair of hands. */ guest?: boolean; /** An event floor: the last bus is the last bus. */ booth?: boolean; stop: number; place: Place; squad: Cls[]; /** Everyone on the bus who has no place in the squad yet. */ inside: Cls[]; seen: Cls[]; taken: Taken; level: number; points: number; camp: Camp | null; seed: number | null }
 /** What the last one to fall here left behind: how many they had found, and who they were. */
 export interface Camp { n: number; lead: Cls }
 /** `seed` fixes the whole trip, stop after stop: that is how everyone gets the same road on the same day. */
 export const trip = (place: Place = 'meadow', lead: Cls = 'pistol', camp: Camp | null = null, seed: number | null = null): Trip => ({ stop: 0, place, squad: [lead], inside: [], seen: [lead], taken: {}, level: 0, points: 0, camp, seed })
+/** The same trip for two people: whoever is next in the queue comes along. */
+export const pair = (how: Trip): Trip => { const lead = how.squad[0]!, squad = [lead, LEADS[(LEADS.indexOf(lead) + 1) % LEADS.length]!]; return { ...how, squad, seen: [...squad], two: true, guest: true } }
+/** Two people who start together have this long before anybody counts as gone, on top of the six seconds. */
+const SIT = 9
 const LEVELS = [6, 15, 28, 45, 66, 92, 124]
 
 export class Sim {
@@ -142,6 +146,8 @@ export class Sim {
   /** Two people are driving, or one is and another has asked to. For the screen to read, like `swapped`: seat one is in the second hand. */
   duo = false
   pendingSecond = false
+  /** Somebody came for the second pair of hands, instead of being found on the road. Once a trip. */
+  guest = false
   private secondPresent = false
   swapped = false
   private seatClock = 0
@@ -228,9 +234,11 @@ export class Sim {
     this.inside = [...how.inside]
     this.rode = how.stop ? how.squad.length : 0
     setPlace(how.place)
-    how.squad.forEach((c, i) => this.team.push(this.person(c, i ? (i % 2 ? 1.1 : -1.1) : 0, how.stop ? 1.4 + i * 0.4 : -1.5 + i * 0.4, 'team')))
+    how.squad.forEach((c, i) => this.team.push(this.person(c, how.two ? i * 4.4 - 2.2 : i ? (i % 2 ? 1.1 : -1.1) : 0, how.stop ? 1.4 + i * 0.4 : -1.5 + i * 0.4, 'team')))
     this.drivers[0] = this.team[0] ?? null
     this.groups[0] = [...this.team]
+    this.guest = !!how.guest
+    if (how.two) { this.startDuo(); this.lastMove = [SIT, SIT] }
     // Whoever has not been met yet comes first. Doc never comes first of all: nobody is hurt yet.
     const order = LEADS.map(c => [this.who() + (this.seen.includes(c) ? 10 : 0) + (c === 'medic' && !how.stop ? 0.5 : 0), c] as const).sort((a, b) => a[0] - b[0]).map(q => q[1])
     this.queue = order
@@ -277,7 +285,7 @@ export class Sim {
   /** Whoever got on the bus is still on it at the next stop. Five of them go out again, and whoever is inside takes the place of anyone who fell. */
   onward(place: Place, camp: Camp | null = null): Trip {
     const all = [...this.team.map(p => p.cls), ...this.inside, ...this.ahead]
-    return { booth: this.booth, stop: this.stop + 1, place, squad: all.slice(0, RULES.teamMax), inside: all.slice(RULES.teamMax), seen: this.seen, taken: { ...this.taken }, level: this.from + this.level, points: this.score, camp, seed: this.daily === null ? null : (Math.imul(this.daily, 48271) + 9) >>> 0 }
+    return { booth: this.booth, guest: this.guest, stop: this.stop + 1, place, squad: all.slice(0, RULES.teamMax), inside: all.slice(RULES.teamMax), seen: this.seen, taken: { ...this.taken }, level: this.from + this.level, points: this.score, camp, seed: this.daily === null ? null : (Math.imul(this.daily, 48271) + 9) >>> 0 }
   }
   private worth(n: number): number { return Math.ceil(n * RULES.late ** this.missed) }
   private pay(what: keyof Sim['tally'], n: number): number { this.tally[what] += n; this.points += n; return n }
@@ -374,6 +382,19 @@ export class Sim {
     this.startDuo()
   }
 
+  /** Two pairs of hands at once and one person: somebody walks in, so that nobody has to wait. One hand after the other is one player changing keys. */
+  private walkIn(): void {
+    const L = this.team[0]!, at = this.queue.findIndex(c => ![...this.team, ...this.lost].some(p => p.cls === c) && !this.inside.includes(c) && !this.ahead.includes(c))
+    if (at < 0) return
+    const cls = this.queue.splice(at, 1)[0]!, s = this.free(L.x + 1.4, L.z + 1, 0.4), p = this.person(cls, s.x, s.z, 'team')
+    this.queue.push(cls)
+    if (!this.seen.includes(cls)) this.seen.push(cls)
+    p.safe = 1.5
+    this.team.push(p)
+    this.groups[0].push(p)
+    this.guest = true
+  }
+
   private freeSeat(seat: 0 | 1): void {
     const replacement = seat === 0 ? this.drivers[1] : this.drivers[0]
     if (seat === 0 && replacement) {
@@ -397,13 +418,14 @@ export class Sim {
     const present = second !== undefined && second !== null
     const movedOne = Math.hypot(input.x, input.z) > 0.2
     const movedTwo = present && Math.hypot(second.x, second.z) > 0.2
-    if (movedOne) this.lastMove[0] = this.seatClock
-    if (movedTwo) this.lastMove[1] = this.seatClock
+    if (movedOne) this.lastMove[0] = Math.max(this.lastMove[0], this.seatClock)
+    if (movedTwo) this.lastMove[1] = Math.max(this.lastMove[1], this.seatClock)
     if (present && movedTwo && !this.secondPresent) {
       this.secondPresent = true
       this.lastMove[1] = this.seatClock
       this.requestSecond()
     } else if (!present) this.secondPresent = false
+    if (!this.duo && movedOne && movedTwo && this.team.length === 1 && !this.guest && !this.ride && !this.climb) { this.walkIn(); this.startDuo() }
     if (!this.duo) return
     if (this.drivers[1] && this.seatClock - this.lastMove[1] >= 6 && this.lastMove[0] > this.lastMove[1]) this.freeSeat(1)
     else if (this.drivers[0] && this.seatClock - this.lastMove[0] >= 6 && this.lastMove[1] > this.lastMove[0]) this.freeSeat(0)
@@ -1128,7 +1150,7 @@ export class Sim {
     if (!L) return
     this.spawnT -= dt
     const t = this.t, here = STOP[this.place], late = t + this.stop * 12, worse = this.missed, dark = this.last && t > this.bell.leaves ? t - this.bell.leaves : 0
-    const want = Math.min(14 + this.stop * 1.5, 1 + late * 0.125 + (this.team.length - 1) * 1.2) + (this.duo ? 1.5 : 0) + worse * 3 + dark * 1.6
+    const want = Math.min(14 + this.stop * 1.5, 1 + late * 0.125 + (this.team.length - 1) * 1.2) + worse * 3 + dark * 1.6
     if (t > this.bossAt) { this.bosses++; this.bossAt = this.bosses < 2 ? 128 - Math.min(20, this.stop * 6) : Infinity; this.put(here.boss, L, 15) }
     if (this.spawnT > 0 || this.zeds.length >= want) return
     this.spawnT = dark ? 0.15 : Math.max(0.3, 2.3 - late * 0.02) / (1 + worse * 0.3)

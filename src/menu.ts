@@ -28,17 +28,19 @@ interface Host {
   /** `gone`: how many seconds the road was standing still. */
   closed: (gone: number) => void
   leave: () => void
+  /** Two people want to start. */
+  pair: () => void
   /** Another language: whatever is written behind the menu has to be written again. */
   spoke: () => void
 }
 
 const arrow = (turn: number) => `<svg viewBox="0 0 20 20" aria-hidden="true"><path transform="rotate(${turn} 10 10)" d="M10 2 17 10H12.5V18H7.5V10H3Z"/></svg>`
 const caps = (up: string, row: string[]) => `<span class="keys"><span class="caps"><kbd>${up}</kbd>${row.map(k => `<kbd>${k}</kbd>`).join('')}</span></span><span class="touch"><span class="ring"><i></i></span></span>`
+/** What each of the two drives with. */
+export const HANDS = [caps('W', ['A', 'S', 'D']), caps(arrow(0), [arrow(-90), arrow(180), arrow(90)])] as const
 
 export class Menu {
   private view: 'list' | 'two' | 'best' | 'film' = 'list'
-  /** Where it opened: going back from there closes it. */
-  private first: 'list' | 'two' = 'list'
   private on: HTMLElement | null = null
   private at = 0
   private touched = 0
@@ -67,13 +69,12 @@ export class Menu {
   /** The film brings its own music. */
   get film(): boolean { return this.open && this.view === 'film' }
 
-  show(view: 'list' | 'two' = 'list'): void {
+  show(): void {
     if (this.open || !this.host.ready()) return
     this.at = this.touched = performance.now()
-    this.first = view
     this.el.hidden = false
     this.host.opened()
-    this.turn(view)
+    this.turn('list')
   }
   close(): void {
     if (!this.open) return
@@ -122,9 +123,10 @@ export class Menu {
     else if (what === 'two' || what === 'best') this.turn(what)
     else if (what === 'film') { if (!elsewhere()) this.turn('film') }
     else if (what === 'leave') host.leave()
+    else if (what === 'pair') host.pair()
     else if (what === 'lang') { const all = Object.keys(LANGS) as Lang[]; speak(all[(all.indexOf(lang()) + 1) % all.length]!); host.spoke(); this.turn('list', 'lang') }
   }
-  private back(): void { if (this.view === this.first) this.close(); else this.turn('list', this.view) }
+  private back(): void { if (this.view === 'list') this.close(); else this.turn('list', this.view) }
 
   private level(k: Level, v: number): void {
     const { sound } = this.host
@@ -164,16 +166,16 @@ export class Menu {
   /** The keys, then the few rules nobody would guess. */
   private two(): string {
     const rules: Word[] = [
-      'Start the run. The other pair of hands moves, and the squad splits in two.',
-      'With nobody else in the squad yet, the other one joins at the next rescue.',
-      'The two of you stay within eight metres.',
+      'Start together, or step in later: the other pair of hands moves, and the squad splits in two.',
+      'With one person in the squad, move at the same time and somebody walks in, once a trip.',
+      'The two of you stay within eleven metres.',
       'Fall, and you go on as somebody else, or come back at the next rescue.',
       'Hands off for six seconds, and one person drives them all again.',
     ]
     return `<h2>${t('Two players, one screen')}</h2>
-      <div class="hands"><p class="one">${t('One of you')}${caps('W', ['A', 'S', 'D'])}</p><p class="two">${t('The other')}${caps(arrow(0), [arrow(-90), arrow(180), arrow(90)])}</p></div>
+      <div class="hands"><p class="one">${t('One of you')}${HANDS[0]}</p><p class="two">${t('The other')}${HANDS[1]}</p></div>
       <p class="also"><span class="keys">${t('A gamepad each works too. So does a finger each, on the same glass.')}</span><span class="touch">${t('A finger each, on the same glass. Two gamepads work too.')}</span></p>
-      <ul>${rules.map(r => `<li>${t(r)}</li>`).join('')}</ul>`
+      <ul>${rules.map(r => `<li>${t(r)}</li>`).join('')}</ul>${this.host.playing() ? '' : `<button data-do="pair">${t('Start with two')}${arrow(90)}</button>`}`
   }
 
   private best(): string {

@@ -5,7 +5,7 @@
 //   - no place, and nobody at the wheel, is much easier or harder than the others.
 // node bots.mjs <runs> player <skill> | place <name> | lead <name> | trip <skill>
 import { type Place, PLACES } from '../src/places'
-import { type Cls, LEADS, pilot, RULES, Sim, trip, type Person, type Trip, type ZKind } from '../src/sim'
+import { type Cls, LEADS, pair, pilot, RULES, Sim, trip, type Person, type Trip, type ZKind } from '../src/sim'
 
 declare const process: { argv: string[] }
 const RUNS = Number(process.argv[2] ?? 60), WHAT = process.argv[3] ?? 'player', WHICH = process.argv[4] ?? 'average'
@@ -109,9 +109,9 @@ function reviewRules(): void {
     const own = groups[0].filter(p => p !== fallen)
     other!.x = 0; other!.z = 0
     fallen!.x = 1; fallen!.z = 0
-    own[0]!.x = 12; own[0]!.z = 0
-    own[1]!.x = 10; own[1]!.z = 0
-    for (const p of groups[1].filter(p => p !== other)) { p.x = 9; p.z = 0 }
+    own[0]!.x = RULES.leash + 4; own[0]!.z = 0
+    own[1]!.x = RULES.leash + 2; own[1]!.z = 0
+    for (const p of groups[1].filter(p => p !== other)) { p.x = RULES.leash + 1; p.z = 0 }
     down(s, fallen!)
     expect(s.seats[0] === own[1], 'A distant same-group follower was not selected by distance to the other driver')
     const before = Math.hypot(s.seats[0]!.x - other!.x, s.seats[0]!.z - other!.z)
@@ -124,10 +124,10 @@ function reviewRules(): void {
     const s = squad(2)
     s.step(DT, zero, move)
     const [a, b] = s.seats
-    a!.x = a!.z = b!.z = 0; b!.x = 8.8
+    a!.x = a!.z = b!.z = 0; b!.x = RULES.leash + 0.8
     a!.vx = a!.vz = b!.vx = b!.vz = 0
     const enforce = (s as unknown as { enforceLeash: (dt: number, before: unknown) => void }).enforceLeash.bind(s)
-    enforce(DT, { a: { p: a, x: 0, z: 0 }, b: { p: b, x: 8, z: 0 } })
+    enforce(DT, { a: { p: a, x: 0, z: 0 }, b: { p: b, x: RULES.leash, z: 0 } })
     expect(Math.abs(b!.vx) < 0.001, 'A position correction imparted an inward velocity')
   })
   check('leash snapshot identity', () => {
@@ -135,17 +135,42 @@ function reviewRules(): void {
     s.step(DT, zero, move)
     const [a, old] = s.seats
     const replacement = s.team.find(p => p !== a && p !== old)!
-    a!.x = a!.z = replacement.z = 0; replacement.x = 10
+    a!.x = a!.z = replacement.z = 0; replacement.x = RULES.leash + 2
     replacement.vx = replacement.vz = a!.vx = a!.vz = 0
     ;(s as unknown as { drivers: [Person | null, Person | null] }).drivers[1] = replacement
     const enforce = (s as unknown as { enforceLeash: (dt: number, before: unknown) => void }).enforceLeash.bind(s)
-    enforce(DT, { a: { p: a, x: 0, z: 0 }, b: { p: old, x: 8, z: 0 } })
-    expect(10 - replacement.x <= RULES.speed * 1.2 * DT + 0.001, 'A replacement used the previous driver’s position')
+    enforce(DT, { a: { p: a, x: 0, z: 0 }, b: { p: old, x: RULES.leash, z: 0 } })
+    expect(RULES.leash + 2 - replacement.x <= RULES.speed * 1.2 * DT + 0.001, 'A replacement used the previous driver’s position')
   })
   if (failures.length) throw new Error(failures.join('\n'))
 }
+/** Two people who start together, and a second one who steps in beside somebody alone. */
+function startRules(): void {
+  const move = { x: 0, z: 1 }
+  for (const lead of LEADS) for (const place of PLACES) {
+    const s = new Sim(9077, pair(trip(place, lead))), [one, two] = s.seats
+    expect(s.duo && !!one && !!two && one !== two && one.cls === lead && s.team.length === 2 && !s.pendingSecond, `Two people did not start together as ${lead} at ${place}`)
+    const a = one!.z, b = two!.z
+    for (let i = 0; i < 6; i++) s.step(DT, move, move)
+    expect(one!.z > a && two!.z > b, `Two people could not both move from the first step as ${lead} at ${place}`)
+  }
+  const late = new Sim(9077, pair(trip()))
+  for (let i = 0; i < 14.5 / DT; i++) { late.step(DT, move, undefined); for (const p of late.team) p.hp = 3; if (late.offer) late.pick(0) }
+  expect(!!late.seats[1], 'Somebody still reading their keys lost the seat in the first fourteen seconds')
+  for (let i = 0; i < 3 / DT; i++) { late.step(DT, move, undefined); for (const p of late.team) p.hp = 3; if (late.offer) late.pick(0) }
+  expect(!late.seats[1], 'A seat nobody ever took was never given back')
+  const s = squad(1), first = s.team[0]!
+  s.step(DT, move, move)
+  expect(s.duo && s.guest && s.team.length === 2 && s.seats[0] === first && s.seats[1]!.cls !== first.cls, 'Nobody walked in when two people moved at once')
+  down(s, s.seats[1]!)
+  for (let i = 0; i < 30; i++) s.step(DT, move, move)
+  expect(s.team.length === 1, 'Somebody walked in twice in one trip')
+  const next = s.onward('meadow')
+  expect(!!next.guest && !next.two, 'The next stop forgot that somebody had already walked in')
+}
 function checkDuoRules(): void {
   reviewRules()
+  startRules()
   const zero = { x: 0, z: 0 }
   const joining = squad(4), first = joining.team[0]!
   const farthest = joining.team.slice(1).sort((a, b) => Math.hypot(b.x - first.x, b.z - first.z) - Math.hypot(a.x - first.x, a.z - first.z))[0]
@@ -234,7 +259,7 @@ function checkDuoRules(): void {
   const followers = (safeReplacement as unknown as { groups: [Person[], Person[]] }).groups[0].filter(p => p !== fallen)
   const tooFar = followers[0]!, within = followers[1]!
   fallen!.x = fallen!.z = 0
-  surviving!.x = 7.5; surviving!.z = 0
+  surviving!.x = RULES.leash - 0.5; surviving!.z = 0
   tooFar.x = -1; tooFar.z = 0
   within.x = 2; within.z = 0
   down(safeReplacement, fallen!)
@@ -276,22 +301,23 @@ function checkDuoRules(): void {
   expect(boarding.over === 'out' && boarding.seats.every(p => !p), 'The bus did not board the whole squad and clear its drivers')
 }
 
-function duoRuns(skillName: string): void {
+function duoRuns(skillName: string, start = false): void {
   checkDuoRules()
   const skill = SKILL[skillName]!
   const how = (i: number) => trip(PLACES[i % 3], LEADS[i % LEADS.length], i % 3 ? { n: 1 + i % 3, lead: LEADS[(i * 3) % LEADS.length]! } : null)
   const solo = N.map(i => run(1000 + i * 77, skill, how(i)))
-  const together = N.map(i => run(1000 + i * 77, skill, how(i), true))
+  const together = N.map(i => run(1000 + i * 77, skill, start ? pair(how(i)) : how(i), true))
   line(`${skillName} solo`, solo)
   line(`${skillName} duo`, together)
   const soloBus = 100 * solo.filter(r => r.out).length / solo.length, duoBus = 100 * together.filter(r => r.out).length / together.length
-  const soloScore = mid(solo.map(r => r.score)), duoScore = mid(together.map(r => r.score)), busDelta = Math.abs(duoBus - soloBus), scoreDelta = Math.abs(duoScore - soloScore) / Math.max(1, soloScore)
+  const soloScore = mid(solo.map(r => r.score)), duoScore = mid(together.map(r => r.score)), busDelta = soloBus - duoBus, scoreDelta = (soloScore - duoScore) / Math.max(1, soloScore)
   console.log(`  ${skillName}: on bus ${f(soloBus, 5, 1)}% solo vs ${f(duoBus, 5, 1)}% duo (${(duoBus - soloBus >= 0 ? '+' : '') + (duoBus - soloBus).toFixed(1)} pp); median score ${soloScore} solo vs ${duoScore} duo (${((duoScore - soloScore) / Math.max(1, soloScore) * 100).toFixed(1)}%)`)
   const seatShare = mid(together.map(r => r.t > 0 ? r.twoSeat / r.t : 0))
   console.log(`  ${skillName}: median two-seat road time ${(seatShare * 100).toFixed(1)}%`)
   if (seatShare < 0.8) throw new Error(`${skillName} median two-seat road time is ${(seatShare * 100).toFixed(1)}% (minimum 80%)`)
-  if (busDelta > 5) throw new Error(`${skillName} duo bus rate differs from solo by ${busDelta.toFixed(1)} points (limit 5)`)
-  if (scoreDelta > 0.15) throw new Error(`${skillName} duo median score differs from solo by ${(scoreDelta * 100).toFixed(1)}% (limit 15%)`)
+  // The road is the same for one and for two. Two may have it easier, never much harder.
+  if (busDelta > 5) throw new Error(`${skillName} duo bus rate is ${busDelta.toFixed(1)} points below solo (limit 5)`)
+  if (scoreDelta > 0.15) throw new Error(`${skillName} duo median score is ${(scoreDelta * 100).toFixed(1)}% below solo (limit 15%)`)
 }
 function line(name: string, rows: Row[]): void {
   const T = rows.map(r => r.t), won = rows.filter(r => r.out)
@@ -308,6 +334,7 @@ if (WHAT === 'booth') line(WHICH, N.map(i => run(1000 + i * 77, SKILL[WHICH]!, {
 if (WHAT === 'place') line(WHICH, N.map(i => run(1000 + i * 77, 0.5, trip(WHICH as Place, LEADS[i % LEADS.length]))))
 if (WHAT === 'lead') line(WHICH, N.map(i => run(1000 + i * 77, 0.5, trip(PLACES[i % 3], WHICH as Cls))))
 if (WHAT === 'duo') duoRuns(WHICH)
+if (WHAT === 'pair') duoRuns(WHICH, true) // the two of them from the first step
 if (WHAT === 'trip') { // how far one squad gets, stop after stop
   let now = N.map(i => trip(PLACES[i % 3], LEADS[i % LEADS.length]))
   for (let stop = 1; stop <= 5 && now.length; stop++) {

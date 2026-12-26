@@ -31,6 +31,7 @@ function profiles(group) {
     case 'lead': return ['pistol', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
     case 'trip':
     case 'booth':
+    case 'pair':
     case 'duo': return ['clumsy', 'average', 'good']
     default: return []
   }
