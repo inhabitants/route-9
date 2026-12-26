@@ -192,3 +192,50 @@ Bots at the end of the day (24 runs each):
 - **What changed:** smaller gloves, fingers side by side and closed around the grip, the arm further out.
 - **Two more had it.** Bull and Nana had an open left hand hanging near the gun, at a point their arms could not reach. Now it holds the gun while they aim, and hangs free while they walk.
 - **Checked** from several sides, standing, running, aiming and with the gun down. The bots play the same as before: it is only how they look.
+
+## 26 December 2026, through the day: two people on one screen
+
+- **Where:** WebStorm 2026.3 for the rules and the bots, written by Junie, JetBrains' coding agent. This is the first entry with a JetBrains tool in it. The brief, the reviews, the controls and the screen were done in Claude Code (Claude Opus 5.6).
+- **Models in Junie:** the one picked was `gpt-6.1-terra`. Its own log shows that most of the calls went to `gpt-6-luna`.
+- **What the person directing decided:** two players, over two other ideas, and who would do each part.
+- **Why again:** on 25 December this idea had become passing the tablet on. Now the game has both. Alone, the wheel still changes hands. With two, nobody has to stop.
+- **How the work was split:** one agent wrote and the other tried to break it. The brief ([briefs/two-players.md](briefs/two-players.md)) said what could not change: alone, the bots have to print the same numbers as before, to the last digit. Each delivery was then run again outside WebStorm, and the answer went back as a written review, with the numbers.
+
+| Round | What Junie delivered | What the review found |
+|---|---|---|
+| 1, `4d58f00` | The rules for two, and two bots on one squad | Alone, identical in 23 of 23 groups. Six faults. Whoever waited for a place lost it after 6 seconds. One person going from WASD to the arrows stopped dead. The 8 metre limit could pull somebody 5 m in one frame. A bite did not shake the screen. A bot that crashed still counted as a pass. Nothing proved that two people had really played |
+| 2, `62a3a19` | The check in plain Node instead of a shell script, and the fixes | The numbers passed because the bots now went to the bus earlier, only when two were playing. Without that, the good one was 6.2 points below playing alone. The limit still pulled up to 2.7 m, and in 10 of 720 runs a driver had nobody to drive, for up to 39 seconds |
+| 3, `3288671` | The bots back as they were, the crowd tuned instead, and the rest | Passed: 1,260 runs, 540 of them with seeds Junie had not used |
+
+- **Caught by Junie itself:** an early version passed its own check while player two was thrown out in the same frame, in 11 of 12 runs.
+- **Where the review was wrong:** the first one said to leave the size of the crowd alone, because of a number measured on another version. That left Junie with nothing to tune but the bots. The second review takes it back.
+- **WebStorm's inspections** showed no error in the files that changed.
+- **What was slow:** Junie asked for permission at almost every command, until the safe ones went on a list. The controls and the screen were planned for Junie too. After three rounds the person directing preferred to do them in Claude Code.
+- **Controls and screen** (`cd8aff9`): WASD, the arrows, each gamepad and each finger count as different hands. Blue and pink rings on the ground, the same two colours in the portraits and under the fingers, and a camera that looks at the middle and steps back to fit everyone.
+
+| Player (60 runs each, first stop) | Median run | On the bus | People saved | Deaths per run | Median score |
+|---|---|---|---|---|---|
+| Clumsy, alone | 110 s | 88% | 2.9 | 6.3 | 2,963 |
+| Clumsy, two | 110 s | 85% | 2.3 | 6.6 | 2,700 |
+| Average, alone | 110 s | 97% | 4.1 | 4.3 | 3,772 |
+| Average, two | 109 s | 95% | 3.3 | 5.1 | 3,386 |
+| Good, alone | 109 s | 98% | 4.1 | 6.7 | 3,452 |
+| Good, two | 111 s | 95% | 3.5 | 6.8 | 3,267 |
+
+Both places were taken for 90% to 94% of the time on the road, in the median run. Two bots catch the bus about as often as one, and bring fewer people with them. Sixty runs are few, so the same was measured with 240: on the bus, two are between 0 and 2.5 points below one, and the median score is between 10.6% lower and 6.8% higher.
+
+**Not known yet:** how it plays with two people. So far the hands were bots and simulated controls, with no real gamepad or tablet. One limit is known: somebody alone who goes from WASD to the arrows with a squad behind them counts as two players for about 6 seconds.
+
+## 26 December 2026, evening: a pause, and a second language
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **What the person directing said:** put a pause on Esc, with a simple menu: language, volume, effects, continue, exit, the scoreboard, and something that explains how two people play, because that is not clear.
+- **What it could not break:** straight into play, from the first brief. The menu only opens when somebody asks for it, and moving still starts a run.
+- **Two players** also has a button on the opening screen. The line of text that was there did not explain it.
+- **Everything waits:** the road stops, the music goes down, and the choice of an upgrade and the passing of the wheel get back the time the menu took from them.
+- **At an event** nobody comes back to a menu left open, so with `?booth` or `?today` it closes after 45 seconds.
+- **Portuguese:** every word on the screen lives in one file, and the build fails if one of them has no translation.
+- **What looking at it changed:** the volume bars were black on blue, the marked line did not show before the first click on the page, and on a phone held sideways the new button was behind the sign of today's road.
+- **Checked** in both languages with keys, mouse and a simulated gamepad, at four screen sizes, over the upgrades, the passing of the wheel, the end of a stop and a run with two. The rules did not change: the bots' program came out the same, byte for byte.
+
+**Not known yet:** whether somebody who has never seen the game gets the two-player screen on the first read. Nobody has read all of the Portuguese yet.

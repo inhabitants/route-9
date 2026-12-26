@@ -4,11 +4,11 @@ A two-minute zombie survivor for people standing in a queue. You only move: the 
 
 **Play it in the browser:** https://patch.gg/games/borderless/route-9
 
-Second version, 25 December 2026.
+Third version, 26 December 2026: two people can play on one screen, there is a pause menu, and the game speaks English and Portuguese.
 
 ## Play
 
-- **Move:** WASD or arrows, a drag anywhere on the screen, or a gamepad stick. There is no other control and no menu. Moving starts the run.
+- **Move:** WASD or arrows, a drag anywhere on the screen, or a gamepad stick. That is the only control, and moving starts the run.
 - **Stand still and the squad fires at full speed.** On the move it fires at half.
 - **Blue smoke** is somebody alive. Reach them and they join, up to five. With five, whoever you find goes on ahead and waits for you on the bus. There are ten people, each with their own weapon, and a different one leads each run.
 - **A streak** grows with every kill and pays up to four times the points. A bite ends it and pays it flat.
@@ -22,7 +22,7 @@ Second version, 25 December 2026.
 - **Whoever gets on the bus stays on it.** The same five go out at the next stop, and if somebody falls, whoever is waiting inside takes the empty place at the stop after. With all ten on board, there is nobody left to find.
 - **Miss it and another one comes** 18 seconds later, as many times as it takes. Each one waits less than the last, down to 11 seconds, and every bus you miss makes the dead stronger and cuts what everything is worth in half. At an event (`?booth`) the second bus is the last.
 - **At the end of a stop** the screen says where every point came from.
-- **M** mutes.
+- **Esc** pauses, and so do P, the round button in the corner and Start on a gamepad. The menu has the scoreboard, how two people play, the language, three volumes (everything, music, effects) and the way out. M mutes without opening it.
 
 A stop lasts two and a half minutes if you catch the first bus, and has its own score. Riding on is optional, and the points add up. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
 
@@ -34,11 +34,26 @@ A stop lasts two and a half minutes if you catch the first bus, and has its own 
 | The Shore | The sea slows you down | Surfers and divers | A wave | A fishing boat with legs. It charges |
 | The Pass | Ice slides under you | Skiers and climbers | An avalanche in three lanes | A snowball full of people |
 
+## Two players, one screen
+
+One of you takes WASD and the other the arrows. Or a gamepad each, or a finger each on the same glass. There is nothing to set up: start a run, and when the second pair of hands moves, that person is in.
+
+- **The squad splits in two.** Blue ring for one, pink ring for the other. The others are shared out between you, and each group walks, stands and fires with its own driver: one can hold still at full fire while the other goes for somebody alive.
+- **With one person in the squad,** the second player gets the next one you rescue.
+- **You stay within 8 metres** of each other, so nobody leaves the picture.
+- **If you fall,** you take over somebody else at once and the game goes on. With nobody left to take, you come back at the next rescue.
+- **Hands off for 6 seconds** while the other one plays, and one person drives them all again.
+- **The bus** opens for either of you, both of you steer it, and either of you picks the upgrade.
+- **More of the dead come** while two are playing. A run with two in it for 30 seconds or more has a small 2 beside its name on the scoreboard.
+
 ## At an event
 
 - Left alone, the game plays itself as an attract screen. After a run it goes back there in 16 seconds.
+- Whoever is next in the queue can join in the middle of a run: they only have to move the other controls.
 - `?booth` keeps it to one stop per person, so the queue moves.
 - `?today` plays nothing but today's road, for a one-day contest.
+- With either of those two, a menu that nobody touches for 45 seconds closes, and the attract screen comes back.
+- `?lang=pt` or `?lang=en` sets the language. Without it the game uses the one picked in the menu, or else the browser's.
 - `?stop=meadow`, `shore` or `snow` and `?lead=pistol` (or any other weapon) fix the place and the leader.
 - Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop, the best on today's road and the day's totals. It works offline.
 - Nobody types a name: each run gets one that is easy to read out loud, like Lucky Coyote, on a "Hello, I am" sticker. Scores stay in that browser's local storage.
@@ -50,6 +65,7 @@ npm install
 npm run dev      # http://localhost:5308
 npm run build    # one self-contained dist/index.html
 npm run check    # bots play every stop, every leader and whole trips, and print how hard it is
+npm run check -- 60 duo          # two bots on one squad against one bot alone, 60 runs each. Fails if two people have it much easier or harder
 sh check/listen.sh band shore    # writes a song to .shots/sound as a wav, with its loudness and tuning
 ```
 
@@ -71,11 +87,15 @@ Built with three.js, TypeScript and Vite. The people, the dead and the heavy pro
 | `src/cast.ts` | The ten people: walk, voice, how they hold a weapon |
 | `src/perks.ts`, `src/cards.ts` | The pause with three upgrades: rules, then screen |
 | `src/board.ts` | Scores, names, the board on the second monitor |
+| `src/input.ts` | The hands: keys, gamepads, fingers, and which of them is player two |
+| `src/menu.ts` | The pause, its menu and how two people play |
+| `src/words.ts` | Every word on the screen, in English and Portuguese |
+| `src/keep.ts` | What the browser remembers |
 | `src/fx.ts` | Blood, fire, sparks, splashes, footprints |
 | `src/marks.ts` | What people left written on things |
 | `src/sound.ts` | Plays everything: distance, side, what goes first, how the music follows the trouble |
 | `src/audio/` | Where the sound is made: the strings and drums (`band.ts`), the songs as notes (`score.ts`), guns, feet and the dead (`sfx.ts`). It is cooked beside the game while the page opens |
-| `check/bots.ts` | The difficulty check |
+| `check/bots.ts`, `check/run.mjs` | The difficulty check, and what runs it |
 | `check/listen.ts` | The sound check |
 
 MIT licence. Not affiliated with any team or company.
