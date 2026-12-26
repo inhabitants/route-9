@@ -11,7 +11,7 @@ declare const process: { argv: string[] }
 const RUNS = Number(process.argv[2] ?? 60), WHAT = process.argv[3] ?? 'player', WHICH = process.argv[4] ?? 'average'
 const DT = 1 / 30
 
-interface Row { t: number; out: boolean; saved: number; inside: number; rescued: number; kills: number; deaths: number; score: number; peak: number; picks: number; best: number; missed: number; next: Trip | null; met: Set<ZKind> }
+interface Row { t: number; out: boolean; saved: number; inside: number; rescued: number; kills: number; deaths: number; score: number; peak: number; picks: number; best: number; missed: number; twoSeat: number; next: Trip | null; met: Set<ZKind> }
 const mid = (a: number[], q = 0.5) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor((s.length - 1) * q)] ?? 0 }
 const f = (n: number, w = 6, d = 0) => n.toFixed(d).padStart(w)
 const SKILL: Record<string, number | null> = { stands: null, clumsy: 0.15, average: 0.5, good: 0.9 }
@@ -20,7 +20,7 @@ const LATE = Number(process.argv[5] ?? 0)
 
 function run(seed: number, skill: number | null, how: Trip, duo = false): Row {
   const s = new Sim(seed, how), met = new Set<ZKind>()
-  let deaths = 0, peak = 0, picks = 0
+  let deaths = 0, peak = 0, picks = 0, twoSeat = 0
   // People do not steer thirty times a second: a bot only changes its mind every so often.
   let hand = { x: 0, z: 0 }, other = { x: 0, z: 0 }, think = 0
   while (s.over === 'no' && s.t < 420) {
@@ -31,14 +31,17 @@ function run(seed: number, skill: number | null, how: Trip, duo = false): Row {
       hand = s.missed < LATE && s.bus?.state === 'waiting' ? away(s) : pilot(s, skill, s.t + seed)
       if (duo) other = s.missed < LATE && s.bus?.state === 'waiting' ? away(s, 1) : pilot(s, skill, s.t + seed + 37, 1)
     }
+    const before = s.seats
+    const beforeGap = before[0] && before[1] ? Math.hypot(before[0].x - before[1].x, before[0].z - before[1].z) : 0
     s.step(DT, hand, duo ? other : undefined)
+    if (s.seats[0] && s.seats[1]) twoSeat += DT
     if (duo) {
       const [one, two] = s.seats
-      if (one && (!s.team.includes(one) || one.state !== 'team')) throw new Error('Seat one is driving somebody who is not in the squad')
-      if (two && (!s.team.includes(two) || two.state !== 'team')) throw new Error('Seat two is driving somebody who is not in the squad')
+      if (one && (!s.team.includes(one) || one.state !== 'team')) throw new Error(`Seat one driver ${one.id} is ${one.state}, in team: ${s.team.includes(one)}, at ${s.t}`)
+      if (two && (!s.team.includes(two) || two.state !== 'team')) throw new Error(`Seat two driver ${two.id} is ${two.state}, in team: ${s.team.includes(two)}, at ${s.t}`)
       if (one && two) {
         if (one === two) throw new Error('Both seats drive the same person')
-        if (Math.hypot(one.x - two.x, one.z - two.z) > RULES.leash + 0.001) throw new Error(`Drivers passed the ${RULES.leash} m leash at ${s.t}`)
+        if (Math.hypot(one.x - two.x, one.z - two.z) > RULES.leash + 0.001) throw new Error(`Drivers passed the ${RULES.leash} m leash at ${s.t}; previous gap ${beforeGap.toFixed(3)}`)
       }
     }
     for (const e of s.events) {
@@ -56,7 +59,7 @@ function run(seed: number, skill: number | null, how: Trip, duo = false): Row {
     if (next.squad.length < Math.min(5, on.split(',').length)) throw new Error('An empty place in the squad with somebody still inside')
   }
   if (s.over !== 'no' && Object.values(s.tally).reduce((a, n) => a + n, 0) + Math.floor(s.t) + s.before !== s.score) throw new Error(`Points without a reason: ${JSON.stringify(s.tally)} at ${s.t}, ${s.score}`)
-  return { t: s.t, out: s.over === 'out', saved: s.over === 'out' ? s.team.length : 0, inside: s.over === 'out' ? s.inside.length + s.ahead.length : 0, rescued: s.rescued, kills: s.kills, deaths, score: s.score - s.before, peak, picks, best: s.best, missed: s.missed, met, next: s.over === 'out' ? s.onward(PLACES[(PLACES.indexOf(how.place) + 1) % 3]!) : null }
+  return { t: s.t, out: s.over === 'out', saved: s.over === 'out' ? s.team.length : 0, inside: s.over === 'out' ? s.inside.length + s.ahead.length : 0, rescued: s.rescued, kills: s.kills, deaths, score: s.score - s.before, peak, picks, best: s.best, missed: s.missed, twoSeat, met, next: s.over === 'out' ? s.onward(PLACES[(PLACES.indexOf(how.place) + 1) % 3]!) : null }
 }
 /** Plays on as if there was no bus there. */
 function away(s: Sim, seat: 0 | 1 = 0): { x: number; z: number } { const b = s.bus; s.bus = null; const h = pilot(s, 0.5, s.t, seat); s.bus = b; const L = s.driver(seat) ?? s.leader, dx = L.x - b!.x, dz = L.z - b!.z, d = Math.hypot(dx, dz) || 1, k = d < 8 ? 1 : 0; return { x: h.x + dx / d * k, z: h.z + dz / d * k } }
@@ -88,6 +91,20 @@ function checkDuoRules(): void {
   }
   expect(Math.hypot(anchor!.x - start.x, anchor!.z - start.z) < 0.001, 'The leash dragged a stationary driver')
 
+  const bounded = squad(2)
+  bounded.step(DT, zero, { x: 0, z: 1 })
+  const [fixed, displaced] = bounded.seats
+  displaced!.x = fixed!.x + RULES.leash + 2
+  displaced!.z = fixed!.z
+  fixed!.vx = fixed!.vz = displaced!.vz = 0
+  displaced!.vx = RULES.speed
+  const fixedAt = { x: fixed!.x, z: fixed!.z }, displacedAt = { x: displaced!.x, z: displaced!.z }
+  const gapBefore = Math.hypot(fixed!.x - displaced!.x, fixed!.z - displaced!.z)
+  bounded.step(DT, zero, zero)
+  expect(Math.hypot(fixed!.x - fixedAt.x, fixed!.z - fixedAt.z) < 0.001, 'A leash correction dragged a stationary driver')
+  expect(Math.hypot(displaced!.x - displacedAt.x, displaced!.z - displacedAt.z) <= RULES.speed * DT + 0.001, 'A leash correction teleported a driver')
+  expect(Math.hypot(fixed!.x - displaced!.x, fixed!.z - displaced!.z) <= gapBefore + 0.001, 'A bounded leash correction increased the gap')
+
   const idle = squad(2)
   idle.step(DT, { x: 0, z: 1 }, { x: 0, z: 1 })
   expect(!!idle.seats[1], 'A moving second source did not take a seat')
@@ -103,13 +120,52 @@ function checkDuoRules(): void {
   handoff.step(DT, zero, { x: 0, z: 1 })
   expect(newOne.z > z && handoff.seats[0] !== formerOne, 'The remaining source did not keep control after taking seat one')
 
-  const replacement = squad(4)
+  const waiting = squad(1)
+  waiting.step(DT, zero, { x: 0, z: 1 })
+  for (let i = 0; i < 200; i++) waiting.step(DT, zero, zero)
+  expect(waiting.seats[1] === null, 'A waiting second seat was assigned without a rescue')
+  const waitingDriver = waiting.seats[0]!
+  const rescued: Person = { ...waitingDriver, id: waitingDriver.id + 1000, state: 'lost', x: waitingDriver.x + 0.5, safe: 0, t: 0 }
+  waiting.lost.push(rescued)
+  waiting.step(DT, zero, zero)
+  expect(waiting.seats[1] === rescued && rescued.state === 'team', 'A waiting seat did not take the rescued person')
+  waiting.step(DT, { x: 0, z: 1 }, zero)
+  expect(waiting.seats[1] === rescued, 'A newly assigned seat inherited an expired idle timer')
+
+  const idleBoarding = squad(2)
+  idleBoarding.step(DT, zero, { x: 0, z: 1 })
+  const [aboard, remaining] = idleBoarding.seats
+  aboard!.state = 'aboard'
+  ;(idleBoarding as unknown as { drivers: [Person | null, Person | null] }).drivers[0] = null
+  ;(idleBoarding as unknown as { freeSeat: (seat: 0 | 1) => void }).freeSeat(1)
+  expect(idleBoarding.seats[0] === remaining && idleBoarding.seats[0]?.state === 'team', 'An aboard passenger was reassigned as the solo driver')
+
+  const replacement = squad(5)
   replacement.step(DT, zero, { x: 0, z: 1 })
   const [oldOne, oldTwo] = replacement.seats
+  const own = (replacement as unknown as { groups: [Person[], Person[]] }).groups[0].filter(p => p !== oldOne)
+  const nearest = own[1]!
+  const farther = own[0]!
+  nearest.x = oldOne!.x + 1
+  nearest.z = oldOne!.z
+  farther.x = oldOne!.x + 5
+  farther.z = oldOne!.z
   down(replacement, oldOne!)
-  expect(!!replacement.seats[0] && replacement.seats[0] !== oldOne && replacement.seats[0] !== oldTwo && replacement.seats[0].state === 'team', 'A fallen driver was not replaced by a follower in the same group')
+  expect(replacement.seats[0] === nearest && replacement.seats[0].state === 'team', 'A fallen driver was not replaced by the nearest follower in the same group')
   expect(replacement.seats[1] === oldTwo, 'The other seat changed when a driver fell')
   expect(!replacement.events.some(e => e.type === 'down' && e.leader), 'A two-player driver fall requested the solo handover pause')
+
+  const safeReplacement = squad(5)
+  safeReplacement.step(DT, zero, { x: 0, z: 1 })
+  const [fallen, surviving] = safeReplacement.seats
+  const followers = (safeReplacement as unknown as { groups: [Person[], Person[]] }).groups[0].filter(p => p !== fallen)
+  const tooFar = followers[0]!, within = followers[1]!
+  fallen!.x = fallen!.z = 0
+  surviving!.x = 7.5; surviving!.z = 0
+  tooFar.x = -1; tooFar.z = 0
+  within.x = 2; within.z = 0
+  down(safeReplacement, fallen!)
+  expect(safeReplacement.seats[0] === within && Math.hypot(within.x - surviving!.x, within.z - surviving!.z) <= RULES.leash, 'A replacement outside the leash was assigned over an eligible follower')
 
   const crossGroup = squad(3)
   crossGroup.step(DT, zero, { x: 0, z: 1 })
@@ -126,6 +182,15 @@ function checkDuoRules(): void {
   rescue.lost.push(found)
   rescue.step(DT, zero, zero)
   expect(rescue.seats[0] === found && found.state === 'team', 'The next rescued person did not take the empty seat')
+
+  const bitten = squad(2)
+  bitten.step(DT, zero, { x: 0, z: 1 })
+  bitten.events.length = 0
+  for (const driver of bitten.seats) {
+    driver!.safe = 0
+    ;(bitten as unknown as { bite: (person: Person, dmg: number) => void }).bite(driver!, 1)
+  }
+  expect(bitten.events.filter(e => e.type === 'bite').length === 2 && bitten.events.filter(e => e.type === 'bite').every(e => e.leader), 'Bites on both drivers were not marked as driver bites')
 
   const boarding = squad(2)
   boarding.step(DT, zero, { x: 0, z: 1 })
@@ -149,6 +214,7 @@ function duoRuns(skillName: string): void {
   const soloBus = 100 * solo.filter(r => r.out).length / solo.length, duoBus = 100 * together.filter(r => r.out).length / together.length
   const soloScore = mid(solo.map(r => r.score)), duoScore = mid(together.map(r => r.score)), busDelta = Math.abs(duoBus - soloBus), scoreDelta = Math.abs(duoScore - soloScore) / Math.max(1, soloScore)
   console.log(`  ${skillName}: on bus ${f(soloBus, 5, 1)}% solo vs ${f(duoBus, 5, 1)}% duo (${(duoBus - soloBus >= 0 ? '+' : '') + (duoBus - soloBus).toFixed(1)} pp); median score ${soloScore} solo vs ${duoScore} duo (${((duoScore - soloScore) / Math.max(1, soloScore) * 100).toFixed(1)}%)`)
+  console.log(`  ${skillName}: median two-seat road time ${mid(together.map(r => r.twoSeat)).toFixed(1)} s`)
   if (busDelta > 5) throw new Error(`${skillName} duo bus rate differs from solo by ${busDelta.toFixed(1)} points (limit 5)`)
   if (scoreDelta > 0.15) throw new Error(`${skillName} duo median score differs from solo by ${(scoreDelta * 100).toFixed(1)}% (limit 15%)`)
 }

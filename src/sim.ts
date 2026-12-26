@@ -364,6 +364,7 @@ export class Sim {
     }
     this.duo = true
     this.pendingSecond = false
+    this.lastMove = [this.seatClock, this.seatClock]
   }
 
   private requestSecond(): void {
@@ -383,10 +384,11 @@ export class Sim {
     this.duo = false
     this.pendingSecond = false
     this.secondPresent = false
-    const first = this.drivers[0] ?? this.team[0] ?? null
+    const first = this.drivers[0] ?? this.team.find(p => p.state === 'team') ?? null
     this.drivers[0] = first
     this.team = first ? [first, ...this.team.filter(p => p !== first)] : this.team
     this.groups = [first ? [...this.team] : [], []]
+    this.lastMove = [this.seatClock, this.seatClock]
   }
 
   private updateSeats(dt: number, input: Input, second?: Input | null): void {
@@ -401,7 +403,6 @@ export class Sim {
       this.lastMove[1] = this.seatClock
       this.requestSecond()
     } else if (!present) this.secondPresent = false
-    if (this.pendingSecond && this.seatClock - this.lastMove[1] >= 6 && this.lastMove[0] > this.lastMove[1]) { this.pendingSecond = false; this.secondPresent = false }
     if (!this.duo) return
     if (this.seatClock - this.lastMove[1] >= 6 && this.lastMove[0] > this.lastMove[1]) this.freeSeat(1)
     else if (this.seatClock - this.lastMove[0] >= 6 && this.lastMove[1] > this.lastMove[0]) this.freeSeat(0)
@@ -415,8 +416,9 @@ export class Sim {
     if (this.swapped) { firstHand = second ?? { x: 0, z: 0 }; secondHand = Math.hypot(input.x, input.z) > 0.2 ? input : null }
     if (second !== undefined || this.duo || this.pendingSecond || this.secondPresent || this.swapped) this.updateSeats(dt, firstHand, secondHand)
     if (this.swapped) { firstHand = second ?? { x: 0, z: 0 }; secondHand = Math.hypot(input.x, input.z) > 0.2 ? input : null }
+    const leashStart = this.duo && this.drivers[0] && this.drivers[1] ? { a: { x: this.drivers[0].x, z: this.drivers[0].z }, b: { x: this.drivers[1].x, z: this.drivers[1].z } } : undefined
     if (this.ride) { this.drive(dt, firstHand, secondHand); return }
-    if (this.climb) { this.getOn(dt); this.enforceLeash(dt); return }
+    if (this.climb) { this.getOn(dt); this.enforceLeash(dt, leashStart); return }
     if (this.team.length && this.cells >= this.need(this.level)) {
       this.level++
       this.offer = deal(this.deck, this.team.map(p => p.cls), this.taken, this.place)
@@ -437,7 +439,7 @@ export class Sim {
     this.strays(dt)
     this.spawn(dt)
     this.driveBus(dt)
-    this.enforceLeash(dt)
+    this.enforceLeash(dt, leashStart)
     if (!this.team.length) this.finish(false)
   }
 
@@ -522,7 +524,6 @@ export class Sim {
       L.x += L.vx * dt
       L.z += L.vz * dt
     }
-    this.enforceLeash(dt)
     for (const seat of [0, 1] as const) {
       const L = this.drivers[seat]
       if (!L) continue
@@ -567,26 +568,21 @@ export class Sim {
     for (const p of this.team) this.slide(p, 0.34)
     const b = this.bus
     if (b) for (const p of this.team) this.slideBus(p, 0.4, b)
-    this.enforceLeash(dt)
   }
 
-  private enforceLeash(dt: number): void {
+  private enforceLeash(dt: number, before?: { a: { x: number; z: number }; b: { x: number; z: number } }): void {
     const a = this.drivers[0], b = this.drivers[1]
     if (!this.duo || !a || !b) return
     const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz)
     if (d <= RULES.leash) return
     const ux = dx / (d || 1), uz = dz / (d || 1), excess = d - RULES.leash
-    const outA = Math.max(0, -(a.vx * ux + a.vz * uz) * dt), outB = Math.max(0, (b.vx * ux + b.vz * uz) * dt)
-    let moveA = 0, moveB = 0
-    if (outA + outB > 0) {
-      moveA = Math.min(outA, excess * outA / (outA + outB))
-      moveB = Math.min(outB, excess - moveA)
-    }
-    if (moveA + moveB < excess) {
-      const left = excess - moveA - moveB
-      if (Math.hypot(a.vx, a.vz) > Math.hypot(b.vx, b.vz)) moveA += left
-      else moveB += left
-    }
+    const outA = before ? Math.max(0, -((a.x - before.a.x) * ux + (a.z - before.a.z) * uz)) : Math.max(0, -(a.vx * ux + a.vz * uz) * dt)
+    const outB = before ? Math.max(0, (b.x - before.b.x) * ux + (b.z - before.b.z) * uz) : Math.max(0, (b.vx * ux + b.vz * uz) * dt)
+    const outward = outA + outB
+    if (outward <= 0) return
+    const correction = Math.min(excess, outward)
+    const moveA = correction * outA / outward
+    const moveB = correction - moveA
     a.x += ux * moveA; a.z += uz * moveA
     b.x -= ux * moveB; b.z -= uz * moveB
     if (dt > 0) {
@@ -840,7 +836,7 @@ export class Sim {
     p.safe = 1.1
     const seat = this.drivers.indexOf(p) as -1 | 0 | 1
     const leader = !this.duo && p === this.leader
-    this.events.push({ type: 'bite', id: p.id, x: p.x, z: p.z, leader })
+    this.events.push({ type: 'bite', id: p.id, x: p.x, z: p.z, leader: this.duo ? seat !== -1 : leader })
     if (!alone && this.chain.n) this.bank(true)
     if (p.hp > 0) return
     if (!alone && this.has('second') && !this.spared) {
@@ -869,9 +865,13 @@ export class Sim {
 
   private replaceDriver(seat: 0 | 1): void {
     const own = this.groups[seat], other = this.groups[seat === 0 ? 1 : 0]
-    let next = own.find(p => p !== this.drivers[seat] && p.state === 'team' && !this.drivers.includes(p))
+    const fallen = this.drivers[seat]
+    const remaining = this.drivers[seat === 0 ? 1 : 0]
+    const available = (group: Person[]) => group.filter(p => p.state === 'team' && !this.drivers.includes(p) && (!remaining || Math.hypot(p.x - remaining.x, p.z - remaining.z) <= RULES.leash))
+      .sort((a, b) => Math.hypot(a.x - fallen!.x, a.z - fallen!.z) - Math.hypot(b.x - fallen!.x, b.z - fallen!.z))
+    let next = available(own)[0]
     if (!next) {
-      next = other.find(p => p.state === 'team' && !this.drivers.includes(p))
+      next = available(other)[0]
       if (next) {
         this.groups[seat === 0 ? 1 : 0] = other.filter(p => p !== next)
         own.push(next)
@@ -1310,6 +1310,7 @@ export function pilot(s: Sim, skill: number, wobble: number, seat: 0 | 1 = 0): I
   let x = 0, z = 0
   let goal: { x: number; z: number } | null = null
   if (s.bus && s.bus.state === 'waiting') goal = { x: s.bus.x, z: s.bus.z }
+  else if (s.seats[1] && s.bus?.state === 'coming') goal = { x: s.bus.stopX, z: s.bus.z }
   else if (s.lost[0]) goal = s.lost[0]
   else if (s.supply && skill > 0.3) goal = s.supply
   else {
