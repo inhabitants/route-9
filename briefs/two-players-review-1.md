@@ -1,5 +1,7 @@
 # Two players, step 1: review of `4d58f00`
 
+**This review is closed.** What is left of it is in [two-players-review-2.md](two-players-review-2.md). If you were sent here to work, do that one instead.
+
 The rules and the bots are in, and most of it holds. Six things to fix before the screen and the controls (step 2). Same limits as in [two-players.md](two-players.md): only `src/sim.ts`, `check/bots.ts` and `check/run.sh`, no new dependency, no push.
 
 ## What was checked and is right
