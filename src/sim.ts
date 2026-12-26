@@ -44,7 +44,7 @@ export const isBoss = (k: ZKind): boolean => k === 'heap' || k === 'hull' || k =
 const MASS: Partial<Record<ZKind, number>> = { heap: 0.05, hull: 0.05, snowball: 0.09, bloat: 0.3, stilt: 0.3, diver: 0.25, climber: 0.25 }
 
 export const RULES = {
-  teamMax: 5, hp: 3, speed: 4.5,
+  teamMax: 5, hp: 3, speed: 4.5, leash: 8,
   runFire: 0.5, // on the move the squad fires at half pace: stopping is a choice
   busAt: 95, busStop: 101, busLeaves: 145,
   /** Miss it and there is another: `again` seconds later, and it waits less, and less, and less. */
@@ -137,6 +137,15 @@ const LEVELS = [6, 15, 28, 45, 66, 92, 124]
 export class Sim {
   t = 0
   team: Person[] = []
+  private drivers: [Person | null, Person | null] = [null, null]
+  private groups: [Person[], Person[]] = [[], []]
+  private duo = false
+  private pendingSecond = false
+  private secondPresent = false
+  private swapped = false
+  private seatClock = 0
+  private lastMove: [number, number] = [0, 0]
+  private headingTwo = 0
   lost: Person[] = []
   fallen: Person[] = []
   zeds: Zed[] = []
@@ -219,6 +228,8 @@ export class Sim {
     this.rode = how.stop ? how.squad.length : 0
     setPlace(how.place)
     how.squad.forEach((c, i) => this.team.push(this.person(c, i ? (i % 2 ? 1.1 : -1.1) : 0, how.stop ? 1.4 + i * 0.4 : -1.5 + i * 0.4, 'team')))
+    this.drivers[0] = this.team[0] ?? null
+    this.groups[0] = [...this.team]
     // Whoever has not been met yet comes first. Doc never comes first of all: nobody is hurt yet.
     const order = LEADS.map(c => [this.who() + (this.seen.includes(c) ? 10 : 0) + (c === 'medic' && !how.stop ? 0.5 : 0), c] as const).sort((a, b) => a[0] - b[0]).map(q => q[1])
     this.queue = order
@@ -246,7 +257,19 @@ export class Sim {
     }
   }
 
-  get leader(): Person { return this.team[0] ?? this.fallen[this.fallen.length - 1]! }
+  get leader(): Person { return this.drivers[0] ?? this.drivers[1] ?? this.team[0] ?? this.fallen[this.fallen.length - 1]! }
+  get seats(): [Person | null, Person | null] { return [this.drivers[0], this.drivers[1]] }
+  driver(seat: 0 | 1 = 0): Person | null {
+    if (seat === 0) return this.drivers[0] ?? this.drivers[1] ?? this.team[0] ?? null
+    if (this.drivers[1]) return this.drivers[1]
+    const first = this.drivers[0] ?? this.team[0]
+    return first ? this.team.filter(p => p !== first).sort((a, b) => Math.hypot(b.x - first.x, b.z - first.z) - Math.hypot(a.x - first.x, a.z - first.z))[0] ?? null : null
+  }
+  private get middle(): { x: number; z: number } {
+    const a = this.drivers[0] ?? this.drivers[1] ?? this.team[0] ?? this.fallen[this.fallen.length - 1]
+    const b = this.duo && this.drivers[0] && this.drivers[1] ? this.drivers[1] : null
+    return a ? { x: b ? (a.x + b.x) * 0.5 : a.x, z: b ? (a.z + b.z) * 0.5 : a.z } : { x: 0, z: 0 }
+  }
   get score(): number { return this.points + this.chain.pot + Math.floor(this.t) }
   /** People on the bus who were not on it when it got here. */
   get fresh(): number { return this.team.filter(p => p.id > this.rode).length + this.ahead.length }
@@ -328,10 +351,72 @@ export class Sim {
     this.items.push({ id: this.next++, kind, x, z, t: 0, pull: 0 })
   }
 
-  step(dt: number, input: Input): void {
+  private startDuo(): void {
+    const first = this.drivers[0] ?? this.team[0]
+    if (!first) return
+    const second = this.team.filter(p => p !== first && p.state === 'team').sort((a, b) => Math.hypot(b.x - first.x, b.z - first.z) - Math.hypot(a.x - first.x, a.z - first.z))[0]
+    if (!second) return
+    this.drivers = [first, second]
+    this.groups = [[first], [second]]
+    for (const p of this.team) {
+      if (p === first || p === second) continue
+      this.groups[this.groups[0].length <= this.groups[1].length ? 0 : 1].push(p)
+    }
+    this.duo = true
+    this.pendingSecond = false
+  }
+
+  private requestSecond(): void {
+    if (this.duo || this.pendingSecond) return
+    this.pendingSecond = true
+    this.startDuo()
+  }
+
+  private freeSeat(seat: 0 | 1): void {
+    const replacement = seat === 0 ? this.drivers[1] : this.drivers[0]
+    if (seat === 0 && replacement) {
+      this.drivers[0] = replacement
+      this.lastMove = [this.lastMove[1], this.lastMove[0]]
+      this.swapped = !this.swapped
+    }
+    this.drivers[1] = null
+    this.duo = false
+    this.pendingSecond = false
+    this.secondPresent = false
+    const first = this.drivers[0] ?? this.team[0] ?? null
+    this.drivers[0] = first
+    this.team = first ? [first, ...this.team.filter(p => p !== first)] : this.team
+    this.groups = [first ? [...this.team] : [], []]
+  }
+
+  private updateSeats(dt: number, input: Input, second?: Input | null): void {
+    this.seatClock += dt
+    const present = second !== undefined && second !== null
+    const movedOne = Math.hypot(input.x, input.z) > 0.2
+    const movedTwo = present && Math.hypot(second.x, second.z) > 0.2
+    if (movedOne) this.lastMove[0] = this.seatClock
+    if (movedTwo) this.lastMove[1] = this.seatClock
+    if (present && movedTwo && !this.secondPresent) {
+      this.secondPresent = true
+      this.lastMove[1] = this.seatClock
+      this.requestSecond()
+    } else if (!present) this.secondPresent = false
+    if (this.pendingSecond && this.seatClock - this.lastMove[1] >= 6 && this.lastMove[0] > this.lastMove[1]) { this.pendingSecond = false; this.secondPresent = false }
+    if (!this.duo) return
+    if (this.seatClock - this.lastMove[1] >= 6 && this.lastMove[0] > this.lastMove[1]) this.freeSeat(1)
+    else if (this.seatClock - this.lastMove[0] >= 6 && this.lastMove[1] > this.lastMove[0]) this.freeSeat(0)
+  }
+
+  private groupOf(p: Person): 0 | 1 { return this.groups[1].includes(p) ? 1 : 0 }
+
+  step(dt: number, input: Input, second?: Input | null): void {
     if (this.over !== 'no' || this.offer) return
-    if (this.ride) { this.drive(dt, input); return }
-    if (this.climb) { this.getOn(dt); return }
+    let firstHand = input, secondHand = second
+    if (this.swapped) { firstHand = second ?? { x: 0, z: 0 }; secondHand = Math.hypot(input.x, input.z) > 0.2 ? input : null }
+    if (second !== undefined || this.duo || this.pendingSecond || this.secondPresent || this.swapped) this.updateSeats(dt, firstHand, secondHand)
+    if (this.swapped) { firstHand = second ?? { x: 0, z: 0 }; secondHand = Math.hypot(input.x, input.z) > 0.2 ? input : null }
+    if (this.ride) { this.drive(dt, firstHand, secondHand); return }
+    if (this.climb) { this.getOn(dt); this.enforceLeash(dt); return }
     if (this.team.length && this.cells >= this.need(this.level)) {
       this.level++
       this.offer = deal(this.deck, this.team.map(p => p.cls), this.taken, this.place)
@@ -339,7 +424,8 @@ export class Sim {
       return
     }
     this.t += dt
-    this.moveTeam(dt, input)
+    if (this.duo) this.moveDuo(dt, firstHand, secondHand ?? { x: 0, z: 0 })
+    else this.moveTeam(dt, firstHand)
     this.shoot(dt)
     this.fly(dt)
     this.moveZeds(dt)
@@ -351,6 +437,7 @@ export class Sim {
     this.strays(dt)
     this.spawn(dt)
     this.driveBus(dt)
+    this.enforceLeash(dt)
     if (!this.team.length) this.finish(false)
   }
 
@@ -417,6 +504,97 @@ export class Sim {
     if (b) for (const p of this.team) this.slideBus(p, 0.4, b)
   }
 
+  private moveDuo(dt: number, input: Input, second: Input): void {
+    const hands = [input, second]
+    for (const p of this.team) { p.t += dt; p.safe = Math.max(0, p.safe - dt) }
+    for (const seat of [0, 1] as const) {
+      const L = this.drivers[seat]
+      if (!L) continue
+      const hand = hands[seat]!, m = Math.hypot(hand.x, hand.z), k = m > 1 ? 1 / m : 1
+      const ease = 1 - Math.exp(-dt * 14 * this.slip(L))
+      L.vx += (hand.x * k * this.speed * this.wade(L) - L.vx) * ease
+      L.vz += (hand.z * k * this.speed * this.wade(L) - L.vz) * ease
+      if (m > 0.2) {
+        const want = Math.atan2(hand.x, hand.z)
+        if (seat === 0) this.heading += angle(want - this.heading) * (1 - Math.exp(-dt * 5))
+        else this.headingTwo += angle(want - this.headingTwo) * (1 - Math.exp(-dt * 5))
+      }
+      L.x += L.vx * dt
+      L.z += L.vz * dt
+    }
+    this.enforceLeash(dt)
+    for (const seat of [0, 1] as const) {
+      const L = this.drivers[seat]
+      if (!L) continue
+      const hand = hands[seat]!, still = Math.hypot(hand.x, hand.z) < 0.2
+      const heading = seat === 0 ? this.heading : this.headingTwo
+      const followers = this.groups[seat].filter(p => p !== L && this.team.includes(p) && p.state === 'team')
+      const n = followers.length
+      followers.forEach((p, i) => {
+        const rank = i + 1
+        const a = still ? heading + Math.PI + ((rank - 0.5) / n - 0.5) * Math.PI * 1.7 : heading + Math.PI + (rank % 2 ? 1 : -1) * (0.35 + 0.28 * Math.floor((rank - 1) / 2))
+        const d = still ? 1.45 : 1.35 + 0.75 * Math.floor((rank - 1) / 2) + (rank % 2) * 0.3
+        let tx = L.x + Math.sin(a) * d - p.x, tz = L.z + Math.cos(a) * d - p.z
+        const td = Math.hypot(tx, tz), sp = Math.min(this.speed * 1.18, td * 4.2)
+        if (td > 0.01) { tx = tx / td * sp; tz = tz / td * sp }
+        const foe = p.cls === 'fists' ? this.near(p, 5, z => Math.hypot(z.x - L.x, z.z - L.z) < 5.5) : null
+        if (foe) {
+          const dx = foe.x - p.x, dz = foe.z - p.z, q = Math.hypot(dx, dz) || 1, go = Math.max(-1, Math.min(1, (q - ZED[foe.kind].r - 0.85) * 3)) * this.speed * 1.15
+          tx = dx / q * go; tz = dz / q * go
+        } else for (const z of this.zeds) {
+          const dx = p.x - z.x, dz = p.z - z.z, q = Math.hypot(dx, dz) || 1, safe = ZED[z.kind].r + 1.25
+          if (q < safe) { tx += dx / q * (safe - q) * 1.6; tz += dz / q * (safe - q) * 1.6 }
+        }
+        const flee = this.peril && (this.peril.blast || !inLane(this.peril, L.x, L.z, 0.2)) ? wayOut(this.peril, p.x, p.z, 0.6) : null
+        if (flee) { const [, s] = along(this.peril!, p.x, p.z), [, q] = along(this.peril!, L.x, L.z), to = this.peril!.blast ? 1 : Math.sign(q - s) * Math.sign(flee.x * this.peril!.dz - flee.z * this.peril!.dx) || 1; tx = flee.x * to * this.speed * 1.25; tz = flee.z * to * this.speed * 1.25 }
+        tx *= this.wade(p); tz *= this.wade(p)
+        const e = 1 - Math.exp(-dt * 10 * this.slip(p))
+        p.vx += (tx - p.vx) * e
+        p.vz += (tz - p.vz) * e
+        p.x += p.vx * dt
+        p.z += p.vz * dt
+      })
+    }
+    for (let i = 0; i < this.team.length; i++) for (let j = i + 1; j < this.team.length; j++) {
+      const a = this.team[i]!, b = this.team[j]!
+      const dx = b.x - a.x, dz = b.z - a.z, q = Math.hypot(dx, dz) || 0.01
+      if (q < 0.85) {
+        const push = (0.85 - q) * 0.5
+        a.x -= dx / q * push; a.z -= dz / q * push
+        b.x += dx / q * push; b.z += dz / q * push
+      }
+    }
+    for (const p of this.team) this.slide(p, 0.34)
+    const b = this.bus
+    if (b) for (const p of this.team) this.slideBus(p, 0.4, b)
+    this.enforceLeash(dt)
+  }
+
+  private enforceLeash(dt: number): void {
+    const a = this.drivers[0], b = this.drivers[1]
+    if (!this.duo || !a || !b) return
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz)
+    if (d <= RULES.leash) return
+    const ux = dx / (d || 1), uz = dz / (d || 1), excess = d - RULES.leash
+    const outA = Math.max(0, -(a.vx * ux + a.vz * uz) * dt), outB = Math.max(0, (b.vx * ux + b.vz * uz) * dt)
+    let moveA = 0, moveB = 0
+    if (outA + outB > 0) {
+      moveA = Math.min(outA, excess * outA / (outA + outB))
+      moveB = Math.min(outB, excess - moveA)
+    }
+    if (moveA + moveB < excess) {
+      const left = excess - moveA - moveB
+      if (Math.hypot(a.vx, a.vz) > Math.hypot(b.vx, b.vz)) moveA += left
+      else moveB += left
+    }
+    a.x += ux * moveA; a.z += uz * moveA
+    b.x -= ux * moveB; b.z -= uz * moveB
+    if (dt > 0) {
+      a.vx += ux * moveA / dt; a.vz += uz * moveA / dt
+      b.vx -= ux * moveB / dt; b.vz -= uz * moveB / dt
+    }
+  }
+
   /** Water is slow, ice is quick to start and slow to stop. */
   private wade(p: { x: number; z: number }): number { return this.place === 'shore' ? 1 - 0.36 * Math.min(1, depth(p.x, p.z) / 1.4) : 1 }
   private slip(p: { x: number; z: number }): number { return this.place === 'snow' && depth(p.x, p.z) > 0 ? 0.17 : 1 }
@@ -449,7 +627,9 @@ export class Sim {
     for (const p of this.team) {
       if (p.state === 'aboard') continue
       const g = this.gun(p.cls)
-      p.cool -= dt * (g.way === 'fist' ? 1 : pace)
+      const driver = this.drivers[this.groupOf(p)]
+      const groupPace = this.duo && driver && Math.hypot(driver.vx, driver.vz) > 1.5 ? [RULES.runFire, 0.7, 0.88][this.has('steady')]! : 1
+      p.cool -= dt * (g.way === 'fist' ? 1 : this.duo ? groupPace : pace)
       p.aim = Math.max(0, p.aim - dt)
       const best = this.near(p, g.range, z => z.named !== 'waits' && (!!this.ride || !blocked(p.x, p.z, z.x, z.z)))
       if (best) {
@@ -558,7 +738,7 @@ export class Sim {
 
   /** Once a stop, a crate comes down somewhere awkward. Whoever reaches it picks another card. */
   private air(dt: number): void {
-    const L = this.team[0]
+    const L = this.duo ? this.middle : this.team[0]
     if (!L) return
     if (this.t > this.supplyAt) {
       this.supplyAt = Infinity
@@ -579,7 +759,7 @@ export class Sim {
 
   /** Once a stop, the place itself turns on everybody. The dead do not look where they are going, and that is worth points. */
   private storm(dt: number): void {
-    const L = this.team[0]
+    const L = this.duo ? this.middle : this.team[0]
     if (!L) return
     if (this.t >= this.perilAt) {
       this.perilAt = Infinity
@@ -658,7 +838,8 @@ export class Sim {
     const alone = p.state === 'lost'
     p.hp -= dmg
     p.safe = 1.1
-    const leader = p === this.team[0]
+    const seat = this.drivers.indexOf(p) as -1 | 0 | 1
+    const leader = !this.duo && p === this.leader
     this.events.push({ type: 'bite', id: p.id, x: p.x, z: p.z, leader })
     if (!alone && this.chain.n) this.bank(true)
     if (p.hp > 0) return
@@ -674,8 +855,29 @@ export class Sim {
     this.team = this.team.filter(q => q !== p)
     this.lost = this.lost.filter(q => q !== p)
     this.fallen.push(p)
-    if (leader && this.team[0]) for (const q of this.team) q.safe = Math.max(q.safe, 1.4)
+    this.groups = [this.groups[0].filter(q => q !== p), this.groups[1].filter(q => q !== p)]
+    if (seat === 0 || seat === 1) {
+      if (this.duo) this.replaceDriver(seat)
+      else this.drivers[0] = this.team[0] ?? null
+    }
+    if ((leader || this.duo && (seat === 0 || seat === 1)) && this.team[0]) {
+      const protectedGroup = this.duo && (seat === 0 || seat === 1) ? this.groups[seat] : this.team
+      for (const q of protectedGroup) q.safe = Math.max(q.safe, 1.4)
+    }
     this.events.push({ type: 'down', id: p.id, x: p.x, z: p.z, left: this.team.length, leader, alone })
+  }
+
+  private replaceDriver(seat: 0 | 1): void {
+    const own = this.groups[seat], other = this.groups[seat === 0 ? 1 : 0]
+    let next = own.find(p => p !== this.drivers[seat] && p.state === 'team' && !this.drivers.includes(p))
+    if (!next) {
+      next = other.find(p => p.state === 'team' && !this.drivers.includes(p))
+      if (next) {
+        this.groups[seat === 0 ? 1 : 0] = other.filter(p => p !== next)
+        own.push(next)
+      }
+    } else this.groups[seat] = own.filter(p => p !== this.drivers[seat])
+    this.drivers[seat] = next ?? null
   }
 
   // ---------- the dead ----------
@@ -838,7 +1040,7 @@ export class Sim {
   }
 
   private strays(dt: number): void {
-    const L = this.team[0]
+    const L = this.duo ? this.middle : this.team[0]
     if (!L) return
     this.lostT -= dt
     const at = this.queue.findIndex(c => !this.team.some(p => p.cls === c) && !this.inside.includes(c) && !this.ahead.includes(c)) // nobody, once all ten are on the bus
@@ -861,14 +1063,28 @@ export class Sim {
     for (const p of [...this.lost]) {
       p.t += dt
       p.safe = Math.max(0, p.safe - dt)
-      if (Math.hypot(p.x - L.x, p.z - L.z) < 1.5) {
+      const reachedBy = this.duo ? this.drivers.filter((q): q is Person => !!q).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] ?? null : this.drivers[0]
+      if (reachedBy && Math.hypot(p.x - reachedBy.x, p.z - reachedBy.z) < 1.5) {
         this.lost = this.lost.filter(q => q !== p)
         const ahead = this.team.length >= RULES.teamMax
         p.state = 'team'
         p.hp = this.life
         p.safe = 1
         p.t = 0
-        if (ahead) { this.ahead.push(p.cls); this.going.push(p) } else this.team.push(p)
+        if (ahead) { this.ahead.push(p.cls); this.going.push(p) }
+        else {
+          this.team.push(p)
+          if (this.pendingSecond) { this.drivers[0] ??= this.team[0] ?? null; this.groups[0] = [...this.team]; this.startDuo() }
+          else if (this.duo) {
+            const seat = this.drivers[0] ? this.drivers[1] ? -1 : 1 : 0
+            if (seat === 0) { this.drivers[0] = p; this.groups[0].push(p) }
+            else if (seat === 1) { this.drivers[1] = p; this.groups[1].push(p) }
+            else this.groups[Math.hypot(p.x - this.drivers[0]!.x, p.z - this.drivers[0]!.z) <= Math.hypot(p.x - this.drivers[1]!.x, p.z - this.drivers[1]!.z) ? 0 : 1].push(p)
+          } else {
+            this.drivers[0] ??= p
+            this.groups[0].push(p)
+          }
+        }
         this.joined++
         this.rescued++
         this.lostT = ahead ? 24 : 9 + this.joined * 2 // a full squad finds fewer, so there is somebody left for the stops after this one
@@ -896,11 +1112,11 @@ export class Sim {
 
   /** Few at first, never dozens. The crowd grows by one body every ten seconds or so. */
   private spawn(dt: number): void {
-    const L = this.team[0]
+    const L = this.duo ? this.middle : this.team[0]
     if (!L) return
     this.spawnT -= dt
     const t = this.t, here = STOP[this.place], late = t + this.stop * 12, worse = this.missed, dark = this.last && t > this.bell.leaves ? t - this.bell.leaves : 0
-    const want = Math.min(14 + this.stop * 1.5, 1 + late * 0.125 + (this.team.length - 1) * 1.2) + worse * 3 + dark * 1.6
+    const want = Math.min(14 + this.stop * 1.5, 1 + late * 0.125 + (this.team.length - 1) * 1.2) + (this.duo ? 1.5 : 0) + worse * 3 + dark * 1.6
     if (t > this.bossAt) { this.bosses++; this.bossAt = this.bosses < 2 ? 128 - Math.min(20, this.stop * 6) : Infinity; this.put(here.boss, L, 15) }
     if (this.spawnT > 0 || this.zeds.length >= want) return
     this.spawnT = dark ? 0.15 : Math.max(0.3, 2.3 - late * 0.02) / (1 + worse * 0.3)
@@ -909,7 +1125,7 @@ export class Sim {
     this.put(line?.kind ?? this.common(), L, t < 3 ? 8 : 13 + this.crowd() * 2.5)
   }
 
-  private put(kind: ZKind, L: Person, d: number): void {
+  private put(kind: ZKind, L: { x: number; z: number }, d: number): void {
     // Mostly ahead of where the squad is heading, so running in a line is not a plan.
     const a = this.heading + (this.crowd() + this.crowd() - 1) * Math.PI * 1.15
     const s = this.free(L.x + Math.sin(a) * d, L.z + Math.cos(a) * d, ZED[kind].r + 0.1)
@@ -931,7 +1147,7 @@ export class Sim {
     this.team.forEach((p, i) => { const [x, z] = ROOF[i]!; p.x = b.x + x * b.dir; p.z = b.z + z; p.vx = p.vz = 0 })
   }
 
-  private drive(dt: number, input: Input): void {
+  private drive(dt: number, input: Input, second?: Input | null): void {
     const b = this.bus!, q = this.ride!, left = Math.abs(b.x)
     q.t += dt
     q.bump = Math.max(0, q.bump - dt)
@@ -939,7 +1155,8 @@ export class Sim {
     q.v += (want - q.v) * (1 - Math.exp(-dt * (want < q.v ? 7 : 1.7)))
     b.x += b.dir * q.v * dt
     // Yours to steer, until it has to stop where the stop is.
-    const pull = left < 24 ? (-2.3 - b.z) * 3 : input.z * 6.2
+    const steer = this.duo ? (input.z + (second?.z ?? 0)) * 0.5 : input.z
+    const pull = left < 24 ? (-2.3 - b.z) * 3 : steer * 6.2
     b.z = Math.max(-RIDE.side, Math.min(RIDE.side, b.z + pull * dt))
     for (const k of [RIDE.nose, 2.5, 0, -2.5]) for (const c of solidsNear(b.x + b.dir * k, b.z)) {
       const gap = c.r + RIDE.half - Math.abs(c.z - b.z)
@@ -992,7 +1209,7 @@ export class Sim {
   // ---------- the bus ----------
 
   private driveBus(dt: number): void {
-    const L = this.team[0]
+    const L = this.duo ? this.middle : this.team[0]
     if (!L) return
     if (!this.bus && this.t > this.bell.at && this.t < this.bell.leaves) {
       const dir = this.sky() < 0.5 ? -1 : 1, stopX = L.x + dir * RULES.busFar * 0.75
@@ -1014,7 +1231,10 @@ export class Sim {
     } else if (this.t > this.bell.leaves) { b.state = 'leaving'; this.miss(); this.events.push({ type: 'bus', state: 'leaving' }) }
     if (b.state !== 'waiting') {
       for (const z of [...this.zeds]) if (Math.abs(z.x - b.x) < 5.6 && Math.abs(z.z - b.z) < 1.9 + ZED[z.kind].r) this.hurt(z, 40, b.dir, 0, 9)
-    } else if (Math.hypot(Math.max(0, Math.abs(L.x - b.x) - 4.9), Math.max(0, Math.abs(L.z - b.z) - 1.45)) < RULES.door) this.climb = { t: 0, wait: 0.12, n: 0 }
+    } else {
+      const near = (p: { x: number; z: number }) => Math.hypot(Math.max(0, Math.abs(p.x - b.x) - 4.9), Math.max(0, Math.abs(p.z - b.z) - 1.45)) < RULES.door
+      if ((this.duo ? this.drivers.some((p): p is Person => !!p && near(p)) : near(L))) this.climb = { t: 0, wait: 0.12, n: 0 }
+    }
   }
 
   /** One by one, each up the step closest to them, while the others keep shooting. Every one of them is counted where you can see it. */
@@ -1032,6 +1252,8 @@ export class Sim {
       p.z += p.vz * dt
       if ((d > 0.3 && c.t < 1.6) || c.wait > 0) continue
       p.state = 'aboard'
+      const seat = this.drivers.indexOf(p)
+      if (seat >= 0) this.drivers[seat] = null
       c.wait = 0.2
       c.n++
       this.events.push({ type: 'aboard', id: p.id, n: c.n, gain: this.pay('bus', this.worth(RULES.seat)) })
@@ -1074,8 +1296,8 @@ export function angle(a: number): number {
 }
 
 /** The autopilot: plays the attract screen, and measures the difficulty. `skill` goes from 0 to 1. */
-export function pilot(s: Sim, skill: number, wobble: number): Input {
-  const L = s.team[0]
+export function pilot(s: Sim, skill: number, wobble: number, seat: 0 | 1 = 0): Input {
+  const L = s.driver(seat)
   if (!L) return { x: 0, z: 0 }
   if (s.ride) {
     // At the wheel: into the crowd, and out of the way of the wrecks.
