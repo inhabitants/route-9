@@ -183,3 +183,12 @@ Bots at the end of the day (24 runs each):
 - **Where:** Claude Code, still no JetBrains tool.
 - **What it was:** the contest video needed one whole turn at the stand, frame by frame. While the squad got on the bus, the cards of the ones still waiting flashed red, as if they had been bitten. They no longer do.
 - **Checked on film:** the ride home, the score, the second monitor, sixteen seconds with nobody there, the opening again, and the next player starting.
+
+## 26 December 2026, later: hands that hold
+
+- **Where:** Claude Code, still no JetBrains tool.
+- **What the person directing said:** the old scientist's gun goes right through his hand, and it is far too ugly to leave.
+- **Why:** Doc's gloves came out of the model twice the size of a hand, fingers fanned out. The step that closes the fists only half closed them, and the pistol sat across the open palm. He also held it so close that his forearm pointed up.
+- **What changed:** smaller gloves, fingers side by side and closed around the grip, the arm further out.
+- **Two more had it.** Bull and Nana had an open left hand hanging near the gun, at a point their arms could not reach. Now it holds the gun while they aim, and hangs free while they walk.
+- **Checked** from several sides, standing, running, aiming and with the gun down. The bots play the same as before: it is only how they look.

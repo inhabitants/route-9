@@ -87,6 +87,9 @@ def fist(P, c):
         w = np.array(c['wr']) * (s, 1, 1); e = np.array(c['el']) * (s, 1, 1); d = (w - e) / np.linalg.norm(w - e)
         side = np.cross(d, (0, 1, 0)); side /= np.linalg.norm(side); palm = np.cross(side, d); palm *= -np.sign(palm[1])
         t = (P - w) @ d; k = t > 0; k &= P[:, 0] * s > c['el'][0]
+        if 'hand' in c:  # a glove twice the size of a hand, fingers fanned out: smaller, and the fingers side by side
+            small, fan = c['hand']; L = np.percentile(t[k], 99.5); q = P[k] - w; near = np.clip(t[k] / (.3 * L), 0, 1)[:, None]; tips = np.clip((t[k] - .42 * L) / (.3 * L), 0, 1)
+            q = q * (1 + (small - 1) * near); q -= ((q @ side) * (1 - fan) * tips)[:, None] * side; P[k] = q + w; t = (P - w) @ d
         L = max(np.percentile(t[k], 99.5), .03); a = .42 * L; r = (L - a) / c['curl']  # palm length, then the roll
         u = t[k] - a; bent = u > 0; q = P[k]; v = (q - w) @ palm
         g = np.clip(u, 0, None) / r; along = np.where(bent, a + (r - v) * np.sin(g), t[k]); down = np.where(bent, r - (r - v) * np.cos(g), v)

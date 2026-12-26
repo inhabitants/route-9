@@ -1,14 +1,14 @@
 # Where each body bends, read off its front and side views. Model units: y up, z ahead, x to the character's left.
-# m: metres per unit. tris: how many triangles to keep. curl: how far the fingers close (radians).
+# m: metres per unit. tris: how many triangles to keep. curl: how far the fingers close (radians). hand: how much smaller the hands get, and how much of the fan between the fingers is left.
 # head: everything above this height (and inside the box) belongs to the head. chestbox, hipbox, headbox: boxes that never leave that bone.
 BODY = {
  'dot':    dict(m=1.92, tris=7000, tex=1024, curl=1.5, hip=(.44,.0), chest=(.53,.0), neck=(.775,.02), sh=(.125,.705,0), el=(.25,.70,0), wr=(.358,.70,0), leg=(.085,.44,0), knee=(.10,.255,0), ank=(.11,.075,0), head=(.80,.16)),
- 'bull':   dict(m=2.2,  tris=7000, tex=1024, curl=1.2, hip=(.34,.0), chest=(.43,.0), neck=(.75,.02), sh=(.175,.675,-.055), el=(.31,.60,-.06), wr=(.402,.487,-.012), leg=(.10,.33,-.01), knee=(.105,.18,-.01), ank=(.115,.06,0), head=(.77,.16)),
+ 'bull':   dict(m=2.2,  tris=7000, tex=1024, curl=2.2, hand=(.85,.6), hip=(.34,.0), chest=(.43,.0), neck=(.75,.02), sh=(.175,.675,-.055), el=(.31,.60,-.06), wr=(.402,.487,-.012), leg=(.10,.33,-.01), knee=(.105,.18,-.01), ank=(.115,.06,0), head=(.77,.16)),
  'spike':  dict(m=2.25, tris=7000, tex=1024, curl=1.5, hip=(.51,.0), chest=(.59,.0), neck=(.805,.01), sh=(.095,.749,-.02), el=(.212,.747,-.015), wr=(.328,.747,-.01), leg=(.045,.50,0), knee=(.065,.275,0), ank=(.09,.07,0), head=(.825,.07)),
  'vesper': dict(m=2.08, tris=7000, tex=1024, curl=1.5, hip=(.54,.0), chest=(.61,.0), neck=(.84,.02), sh=(.105,.765,0), el=(.225,.762,0), wr=(.345,.762,0), leg=(.065,.53,0), knee=(.085,.29,0), ank=(.10,.08,0), head=(.885,.2)),
- 'doc':    dict(m=2.0,  tris=7200, tex=1024, curl=1.2, hip=(.34,.08), chest=(.42,.07), neck=(.70,.09), sh=(.165,.655,.06), el=(.285,.592,.045), wr=(.352,.535,.06), leg=(.095,.33,.09), knee=(.10,.19,.09), ank=(.115,.07,.09), head=(.735,.18), headz=.005, chestbox=[(-.4,.4,.28,1.1,-.4,-.012)]),
+ 'doc':    dict(m=2.0,  tris=7200, tex=1024, curl=2.3, hand=(.72,.6), hip=(.34,.08), chest=(.42,.07), neck=(.70,.09), sh=(.165,.655,.06), el=(.285,.592,.045), wr=(.352,.535,.06), leg=(.095,.33,.09), knee=(.10,.19,.09), ank=(.115,.07,.09), head=(.735,.18), headz=.005, chestbox=[(-.4,.4,.28,1.1,-.4,-.012)]),
  # The second five.
- 'nana':   dict(m=1.72, tris=7000, tex=1024, curl=1.3, hip=(.36,.0), chest=(.45,.0), neck=(.655,.03), sh=(.135,.618,0), el=(.25,.612,-.005), wr=(.378,.592,-.01), leg=(.085,.27,0), knee=(.087,.15,0), ank=(.09,.06,0), head=(.675,.13)),
+ 'nana':   dict(m=1.72, tris=7000, tex=1024, curl=2.2, hand=(.95,.7), hip=(.36,.0), chest=(.45,.0), neck=(.655,.03), sh=(.135,.618,0), el=(.25,.612,-.005), wr=(.378,.592,-.01), leg=(.085,.27,0), knee=(.087,.15,0), ank=(.09,.06,0), head=(.675,.13)),
  'ash':    dict(m=1.95, tris=7200, tex=1024, curl=1.2, hip=(.46,.0), chest=(.55,.0), neck=(.80,.02), sh=(.12,.73,-.035), el=(.267,.618,-.013), wr=(.36,.56,.03), leg=(.085,.42,0), knee=(.095,.235,0), ank=(.11,.06,0), head=(.835,.14), chestbox=[(-.12,.12,.46,.80,-.4,-.07), (.12,.24,.34,.56,-.3,.3), (-.24,-.12,.34,.56,-.3,.3)]),
  'rook':   dict(m=1.98, tris=7000, tex=1024, curl=1.5, hip=(.55,.0), chest=(.63,.0), neck=(.845,.0), sh=(.095,.788,-.01), el=(.236,.785,-.013), wr=(.37,.783,-.01), leg=(.052,.51,0), knee=(.065,.264,0), ank=(.075,.06,0), head=(.872,.1), hipbox=[(-.2,-.088,.32,.66,-.3,.3)]),
  'volt':   dict(m=1.95, tris=7200, tex=1024, curl=1.3, hip=(.46,.01), chest=(.56,.01), neck=(.79,.03), sh=(.10,.715,.015), el=(.236,.712,.018), wr=(.365,.705,.018), leg=(.065,.44,.02), knee=(.075,.29,.02), ank=(.105,.065,.01), head=(.805,.09), headz=-.035, chestbox=[(-.17,.17,.54,.90,-.4,-.036)]),

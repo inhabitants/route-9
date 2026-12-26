@@ -261,8 +261,8 @@ export class Body {
     }
     put(g, 1)
     const elbow = V().set(-0.55, -1, -0.25)
-    this.reach(5, g.position.clone(), elbow, chest.clone(), 1)
-    if (H.fore) this.reach(3, V().set(...H.fore).applyMatrix4(M2), elbow.set(0.5, -1, -0.1), chest.clone(), 1)
+    this.reach(5, H.hand ? V().set(...H.hand).applyMatrix4(M2) : g.position.clone(), elbow, chest.clone(), 1)
+    if (H.fore) this.reach(3, V().set(...H.fore).applyMatrix4(M2), elbow.set(0.5, -1, -0.1), chest.clone(), H.lone ? Math.min(1, aim * 1.25) : 1)
     else if (this.twin) { put(this.other!, -1); this.reach(3, this.other!.position.clone(), elbow.set(0.55, -1, -0.25), chest.clone(), 1) }
   }
 
