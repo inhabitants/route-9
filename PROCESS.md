@@ -274,4 +274,7 @@ Both places were taken for 90% to 94% of the time on the road, in the median run
 
 Alone, the bots print the same numbers as before, to the last digit.
 
+- **On itch.io itself,** which was still an open question in the section before this one: another Claude Code session opened 1.2.1 on the public page, and the game, the menu, Portuguese and the film all work there. It also saw that itch.io lays its own buttons over the pause button. Measured at 1280 pixels wide, they cover the top right corner of the game, 90 pixels in and 87 down. In the itch.io build the pause button and the signature now sit just below them. The other builds did not change.
+- **Alone, all 23 groups** of the balance check came out the same before and after this work, byte for byte.
+
 **Not known yet:** how it plays with two real people. The hands were still bots and simulated controls.

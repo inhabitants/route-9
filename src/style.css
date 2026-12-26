@@ -210,6 +210,8 @@ body:has(#cards:not([hidden])) #note { visibility: hidden }
 #pause i{width:6px;height:18px;border-radius:2px;background:var(--ink)}
 #pause:hover,#pause:focus-visible{outline:3px solid var(--blue)}
 #pause[hidden],body.paused #pause{display:none}
+/* itch.io lays four buttons of its own over the top right of the game, 87 pixels deep. A phone opens the game on a page of its own. */
+@media(min-width:641px){.itch #pause{top:99px}.itch #sign{top:110px}}
 
 /* The pause: a sign on the side of the road, with its exit. */
 #menu{z-index:2;background:var(--veil);pointer-events:auto;padding:14px}
