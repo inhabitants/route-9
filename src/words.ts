@@ -128,6 +128,7 @@ const PT = {
   'Continue': 'Continuar',
   'Back': 'Voltar',
   'Scoreboard': 'Placar',
+  'The film': 'O filme',
   'Language': 'Idioma',
   'Volume': 'Volume',
   'Music': 'Música',

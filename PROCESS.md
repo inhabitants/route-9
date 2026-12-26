@@ -239,3 +239,14 @@ Both places were taken for 90% to 94% of the time on the road, in the median run
 - **Checked** in both languages with keys, mouse and a simulated gamepad, at four screen sizes, over the upgrades, the passing of the wheel, the end of a stop and a run with two. The rules did not change: the bots' program came out the same, byte for byte.
 
 **Not known yet:** whether somebody who has never seen the game gets the two-player screen on the first read. Nobody has read all of the Portuguese yet.
+
+## 26 December 2026, night: the film inside the game
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **What the person directing said:** let people play the film of the game from inside the game. It can come from YouTube, so it takes no room here and somebody who watches it counts as a view.
+- **It waits for a press.** YouTube only counts a view when the person starts the film with the player's own button, so nothing plays by itself.
+- **Where it shows:** in Portuguese, because that is the only film published so far. Not offline and not at an event. Patch blocks everything from other sites, so its build does not carry it at all.
+- **What looking at it changed:** the game's song went on under the film, and now it stops. Closing the menu takes the player away, or it would keep talking over the game.
+- **Checked** with a mouse, keys and a simulated gamepad, and at three screen sizes. While the pointer is inside YouTube's player the keys belong to YouTube, so Esc does not go back from there. The Back button and a gamepad do.
+
+**Not known yet:** how it behaves on itch.io itself and on a real phone.

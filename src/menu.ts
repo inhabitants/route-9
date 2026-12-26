@@ -1,6 +1,7 @@
 // The pause: a road sign with everything there is to change, how two people play, and the scores.
 // Nobody meets it on the way in. Esc or P, the button in the corner, or Start on a gamepad.
 import * as board from './board'
+import { elsewhere, filmHtml, hasFilm } from './film'
 import type { Cls } from './sim'
 import type { Level, Sound } from './sound'
 import { type Lang, lang, LANGS, num, speak, spot, t, type Word } from './words'
@@ -35,7 +36,7 @@ const arrow = (turn: number) => `<svg viewBox="0 0 20 20" aria-hidden="true"><pa
 const caps = (up: string, row: string[]) => `<span class="keys"><span class="caps"><kbd>${up}</kbd>${row.map(k => `<kbd>${k}</kbd>`).join('')}</span></span><span class="touch"><span class="ring"><i></i></span></span>`
 
 export class Menu {
-  private view: 'list' | 'two' | 'best' = 'list'
+  private view: 'list' | 'two' | 'best' | 'film' = 'list'
   /** Where it opened: going back from there closes it. */
   private first: 'list' | 'two' = 'list'
   private on: HTMLElement | null = null
@@ -63,6 +64,8 @@ export class Menu {
   }
 
   get open(): boolean { return !this.el.hidden }
+  /** The film brings its own music. */
+  get film(): boolean { return this.open && this.view === 'film' }
 
   show(view: 'list' | 'two' = 'list'): void {
     if (this.open || !this.host.ready()) return
@@ -75,6 +78,7 @@ export class Menu {
   close(): void {
     if (!this.open) return
     this.el.hidden = true
+    this.el.replaceChildren() // a film left running would go on talking behind the game
     ;(document.activeElement as HTMLElement | null)?.blur()
     this.host.closed((performance.now() - this.at) / 1000)
   }
@@ -116,6 +120,7 @@ export class Menu {
     if (what === 'close') this.close()
     else if (what === 'back') this.back()
     else if (what === 'two' || what === 'best') this.turn(what)
+    else if (what === 'film') { if (!elsewhere()) this.turn('film') }
     else if (what === 'leave') host.leave()
     else if (what === 'lang') { const all = Object.keys(LANGS) as Lang[]; speak(all[(all.indexOf(lang()) + 1) % all.length]!); host.spoke(); this.turn('list', 'lang') }
   }
@@ -139,7 +144,7 @@ export class Menu {
 
   private turn(view: typeof this.view, on?: string): void {
     this.view = view
-    this.el.innerHTML = `<div class="sign ${view}">${view === 'list' ? this.list() : `${view === 'two' ? this.two() : this.best()}<button data-do="back">${t('Back')}</button>`}</div>`
+    this.el.innerHTML = `<div class="sign ${view}">${view === 'list' ? this.list() : `${view === 'two' ? this.two() : view === 'best' ? this.best() : `<h2>${t('The film')}</h2>${filmHtml(t('The film'))}`}<button data-do="back">${t('Back')}</button>`}</div>`
     this.levels()
     this.mark(this.rows.find(r => r.dataset['do'] === on) ?? this.rows[0]!)
   }
@@ -150,6 +155,7 @@ export class Menu {
       <div><button data-do="close">${t(playing ? 'Continue' : 'Back')}${arrow(0)}</button>
       <button data-do="two">${t('Two players')}<span class="pairs"><i></i><i></i></span></button>
       <button data-do="best">${t('Scoreboard')}${arrow(90)}</button>
+      ${hasFilm() && !this.host.event ? `<button data-do="film">${t('The film')}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2 18 10 5 18Z"/></svg></button>` : ''}
       <button data-do="lang">${t('Language')}<span>${(Object.keys(LANGS) as Lang[]).map(l => `<b class="${l === lang() ? 'now' : ''}">${LANGS[l]}</b>`).join('')}</span></button></div>
       <div>${LEVELS.map(([k, w]) => `<label>${t(w)}<input type="range" min="0" max="10" step="1" data-do="${k}"></label>`).join('')}
       ${playing ? `<button data-do="leave" class="exit">${t('Exit')}${arrow(45)}</button>` : ''}</div>`

@@ -23,6 +23,7 @@ Third version, 26 December 2026: two people can play on one screen, there is a p
 - **Miss it and another one comes** 18 seconds later, as many times as it takes. Each one waits less than the last, down to 11 seconds, and every bus you miss makes the dead stronger and cuts what everything is worth in half. At an event (`?booth`) the second bus is the last.
 - **At the end of a stop** the screen says where every point came from.
 - **Esc** pauses, and so do P, the round button in the corner and Start on a gamepad. The menu has the scoreboard, how two people play, the language, three volumes (everything, music, effects) and the way out. M mutes without opening it.
+- **The film** of the game plays from the menu, straight from YouTube, when the game is in Portuguese and online. Not on Patch, which lets nothing in from other sites, and not at an event.
 
 A stop lasts two and a half minutes if you catch the first bus, and has its own score. Riding on is optional, and the points add up. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
 

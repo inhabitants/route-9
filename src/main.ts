@@ -781,7 +781,7 @@ async function play(): Promise<void> {
   /** What the ears need to know, every frame, even while the cards are out. */
   function hear(dt: number): void {
     const L = heart(), b = sim.bus, playing = !demo && !endAt, danger = playing && !sim.ride && (!!sim.peril && !sim.peril.done || sim.zeds.some(z => isBoss(z.kind)))
-    sound.music({ heat: playing ? Math.min(1, sim.t / 100 + sim.missed * 0.12) : 0, danger, hush: !!sim.offer || !!pass || menu.open, soft: !playing, on: demo || !endAt || clock - endAt > (sim.over === 'dead' ? 8 : 5), missed: playing ? sim.missed : 0 })
+    sound.music({ heat: playing ? Math.min(1, sim.t / 100 + sim.missed * 0.12) : 0, danger, hush: !!sim.offer || !!pass || menu.open, soft: !playing, on: !menu.film && (demo || !endAt || clock - endAt > (sim.over === 'dead' ? 8 : 5)), missed: playing ? sim.missed : 0 })
     const v = b && dt > 0 ? Math.min(16, Math.abs(b.x - busWas) / dt) : 0
     busWas = b?.x ?? 0
     sound.bus(demo || !b ? null : sim.ride ? 6 : Math.hypot(b.x - L.x, b.z - L.z), b ? pan(b.x, b.z) : 0, sim.ride ? sim.ride.v : v)
