@@ -64,8 +64,10 @@ export class Hands {
       d.dx = x * k / REACH; d.dy = -y * k / REACH
       if (Math.hypot(d.dx, d.dy) >= DEAD) d.meant = true
       if (d.meant && this.resting.includes(d)) {
-        // A second hand takes the free stick, or the one under a finger that never meant anything.
-        const s = FINGERS.find(f => this.drags.get(f)?.meant === false) ?? FINGERS.find(f => !this.drags.has(f))
+        // A second hand takes the stick under a finger that never meant anything, or the free one.
+        // When two people started together it is the other way round: a still finger is somebody who has not moved yet.
+        const still = FINGERS.find(f => this.drags.get(f)?.meant === false), free = FINGERS.find(f => !this.drags.has(f))
+        const s = this.kept[0] ? free ?? still : still ?? free
         if (s) this.take(s, d)
       }
       for (const [s, q] of this.drags) if (q === d) this.knob(s)

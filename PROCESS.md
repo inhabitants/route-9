@@ -278,3 +278,13 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Alone, all 23 groups** of the balance check came out the same before and after this work, byte for byte.
 
 **Not known yet:** how it plays with two real people. The hands were still bots and simulated controls.
+
+## 28 December 2026: two fingers that land together
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **How it was found:** a script now plays the finished game from outside, with real keys, clicks and touches, on three screen sizes. On a phone with two players it failed the same way every time.
+- **What was wrong:** when both fingers landed before either had moved, and the second one moved first, it took the stick of the first. One person ran and the other stood still. The rule was there for a palm resting on the glass, which is right for one person.
+- **Now,** in a run that two people started together, a new finger takes the free stick first. For one person nothing changed.
+- **Checked** in both orders, three times each, and with a palm resting on the glass, alone and with two. The rest of the game passed on the three screens.
+
+**Not known yet:** how it feels on a real phone. The fingers were simulated.
