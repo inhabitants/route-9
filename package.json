@@ -2,7 +2,7 @@
   "name": "route-9",
   "private": true,
   "version": "0.1.0",
-  "description": "A two-minute zombie survivor for an event booth. You only move. Your squad shoots.",
+  "description": "A two-minute zombie survivor for an event booth. Build your squad, choose who to save, catch the bus.",
   "type": "module",
   "license": "MIT",
   "scripts": {
