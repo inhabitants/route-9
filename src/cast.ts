@@ -1,4 +1,4 @@
-// The ten on the road: who they are, how they carry themselves, and how they hold what they shoot with.
+// The eleven on the road: who they are, how they carry themselves, and how they hold what they shoot with.
 // Each one has to be told apart by outline alone, from above, in a crowd. Blue is what they share.
 import type { ModelName } from './models'
 import type { Cls } from './sim'
@@ -70,5 +70,11 @@ export const CAST: Record<Cls, Role> = {
     gait: { bob: 0.08, step: 0.85, stride: 2.5, lean: 0.2, roll: 0.1, nod: 0.04, splay: 0.22 },
     hold: { gun: null, up: [[-0.17, 0.13, 0.36], 0, 0], low: [[-0.33, -0.36, 0.2], 0, 0], muzzle: [0, 0, 0], twist: 0 },
     joins: ['Now it is a show.', 'Guns are for people without friends.'], loses: ['They fought well. Clap.'],
+  },
+  needles: {
+    name: 'Aria', gun: 'Needles', body: 'aria',
+    gait: { bob: 0.05, step: 0.8, stride: 2.8, lean: 0.08, roll: 0.06, nod: 0.03, splay: 0.16 },
+    hold: { gun: null, up: [[-0.22, 0.04, 0.32], 0, 0], low: [[-0.3, -0.42, 0.2], 0, 0], muzzle: [0, 0, 0], twist: 0 },
+    joins: ['I was only waiting for the bus.', 'Nobody bleeds on the shirt.'], loses: ['I still owed them a jacket.'],
   },
 }

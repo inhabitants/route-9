@@ -1,10 +1,11 @@
 # Everything the page needs to know about the models, in one small file: quantised meshes, gzipped, then WebP textures.
-# python pack.py <folder written by rig.py> <ground textures> <src/pack>
+# python pack.py <folder written by rig.py> <ground textures> <src/pack> [names]
+# With names, only those are added, after everything already in <src/pack>: nobody else's bytes move.
 import sys, os, json, gzip, io, numpy as np
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from joints import BODY, THING
-RAW, TEX, OUT = sys.argv[1:4]
+RAW, TEX, OUT = sys.argv[1:4]; ADD = sys.argv[4:]
 
 def spread(im, uv, idx):
     """Bleed the colour of every island into the black around it, so far-away textures do not get dark seams."""
@@ -20,6 +21,10 @@ def spread(im, uv, idx):
     return Image.fromarray(np.clip(out, 0, 255).astype('u1'))
 
 mesh, tex, head, pics = io.BytesIO(), io.BytesIO(), {}, {}
+if ADD:
+    had = json.load(open(os.path.join(OUT, 'index.json'))); head, pics = had['mesh'], had['tex']
+    if set(ADD) & set(head): sys.exit(f'already packed: {set(ADD) & set(head)}. Pack everything again instead.')
+    mesh.write(gzip.decompress(open(os.path.join(OUT, 'models.bin'), 'rb').read())); tex.write(open(os.path.join(OUT, 'textures.bin'), 'rb').read())
 def put(b):
     while mesh.tell() % 4: mesh.write(b'\0')
     at = mesh.tell(); mesh.write(b); return at
@@ -27,6 +32,7 @@ def picture(name, im, q):
     b = io.BytesIO(); im.save(b, 'WEBP', quality=q, method=6); pics[name] = [tex.tell(), len(b.getvalue())]; tex.write(b.getvalue()); return len(b.getvalue())
 
 for name, c in {**BODY, **THING}.items():
+    if ADD and name not in ADD: continue
     f = os.path.join(RAW, name + '.npz')
     if not os.path.exists(f): print('missing', name); continue
     d = np.load(f); P = d['pos'].astype('f8'); uv = d['uv']; idx = d['idx']
@@ -47,7 +53,7 @@ for name, c in {**BODY, **THING}.items():
     im = Image.open(os.path.join(RAW, name + '.png')).convert('RGB'); s = c['tex']; im = im.resize((1024, 1024), Image.LANCZOS) if im.width > 1024 else im
     size = picture(name, spread(im, uv, idx).resize((s, s), Image.LANCZOS), 82)
     head[name] = h; print(f'{name:10} {n:5} verts {len(idx)//3:5} tris  tex {size//1024} KB')
-for k, f in (('soil', 'soil1'), ('meadow', 'meadow'), ('asphalt', 'asphalt'), ('shore', 'shore'), ('turf', 'turf'), ('snow', 'snow')): print(k, picture('ground-' + k, Image.open(os.path.join(TEX, f + '.png')).convert('RGB'), 80) // 1024, 'KB')
+for k, f in () if ADD else (('soil', 'soil1'), ('meadow', 'meadow'), ('asphalt', 'asphalt'), ('shore', 'shore'), ('turf', 'turf'), ('snow', 'snow')): print(k, picture('ground-' + k, Image.open(os.path.join(TEX, f + '.png')).convert('RGB'), 80) // 1024, 'KB')
 z = gzip.compress(mesh.getvalue(), 9); t = tex.getvalue(); os.makedirs(OUT, exist_ok=True)
 open(os.path.join(OUT, 'models.bin'), 'wb').write(z); open(os.path.join(OUT, 'textures.bin'), 'wb').write(t)
 json.dump({'mesh': head, 'tex': pics}, open(os.path.join(OUT, 'index.json'), 'w'), separators=(',', ':'))

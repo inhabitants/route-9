@@ -288,3 +288,13 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Checked** in both orders, three times each, and with a palm resting on the glass, alone and with two. The rest of the game passed on the three screens.
 
 **Not known yet:** how it feels on a real phone. The fingers were simulated.
+
+## 28 December 2026: Aria gets on the road
+
+- **Where:** Claude Code (Claude Opus 5.6). The idea was the person's: put Aria, who opens the videos of the game, in the game for real.
+- **Who she is:** the eleventh person, and the second to lead. She makes clothes, so she throws needles: three at a time, and whoever they hit stays pinned to the ground for a moment. Short reach, and it buys time for the others.
+- **Three new cards:** Full pincushion (two more needles), Double stitch (they hold twice as long and hit harder), and one that needs Nana, Hold still, dear (her grenades hit double on anybody who is pinned).
+- **Where the body came from:** a model the studio already had. Next to the others she looked thin, small in the head and grey, so a script gives her their build and their blue. When she gets back up as one of the dead, her hair stays red: otherwise nobody would know it is her.
+- **Checked** with the bots, sixty runs of each kind of player with and without her: 83, 100 and 95 in a hundred reach the bus, against 88, 97 and 98 before. With sixty runs, a difference that size is within chance. As the leader she is in the middle of the group.
+
+**Not known yet:** how she feels in the hand. No person has played her.

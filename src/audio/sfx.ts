@@ -121,6 +121,7 @@ export const SFX: Record<string, { cook: (() => Buf)[]; low?: boolean }> = {
   shotgun: { cook: steps((r, i) => gun({ len: 1.05, seed: 400 + i * 9, crack: 1.1, body: [1.5, 5200 * r(0.93, 1.07), 240, 0.095], low: [1.35, 168, 41, 0.11], push: 3.2, tail: 1.15, barrel: [520, 0.9], steel: [[0.33, 1500, 0.2], [0.352, 2300, 0.12], [0.455, 1250, 0.24], [0.475, 1900, 0.14]] }), 3) },
   launcher: { cook: steps((r, i) => finish(sum(0.8, [thump(0.8, 240 * r(0.95, 1.05), 82, 0.035, 0.08), 0.6], [hit(filt(noise(0.8, 500 + i), 'bp', fall(1300, 300, 0.05), 1.2), 0.07), 2.8], [ring(0.8, [[152, 0.32, 0.5], [303, 0.2, 0.3], [458, 0.14, 0.2]]), 0.6], [click(1300, 7 + i, 0.02), 0.22, 0.27], [click(1900, 9 + i, 0.014), 0.16, 0.33])), 2) },
   crossbow: { cook: steps((r, i) => finish(sum(0.5, [pluck(0.5, 118 * r(0.96, 1.05), { bright: 0.7, damp: 0.5, ring: 0.24, pick: 0.3, seed: 600 + i }), 0.9], [click(640, 5 + i, 0.02), 0.7], [click(1180, 8 + i, 0.012), 0.5, 0.004], [shape(filt(noise(0.3, 601 + i), 'bp', fall(5200, 1700, 0.09), 1.6), t => clamp(t / 0.012) * Math.exp(-t / 0.055)), 0.9, 0.012], [thump(0.3, 160, 80, 0.02, 0.035), 0.6])), 3) },
+  needles: { cook: steps((r, i) => finish(sum(0.3, ...[0, 0.026, 0.055].map((at, k): [Buf, number, number] => [shape(filt(noise(0.16, 650 + i * 5 + k), 'bp', fall(7600 * r(0.93, 1.07), 2900, 0.05), 2.2), t => clamp(t / 0.006) * Math.exp(-t / 0.028)), 1 - k * 0.15, at]), [click(3100 * r(0.96, 1.04), 660 + i, 0.03), 0.35, 0.09]), 1, 0.05), 4) },
   flamer: { cook: steps((_, i) => { const x = filt(noise(0.62, 700 + i), 'lp', line([0, 700], [0.12, 1900], [0.62, 420]), 0.8); add(x, filt(noise(0.62, 710 + i), 'bp', 210, 1), 0, 1.5); return finish(drive(shape(x, t => clamp(t / 0.07) * clamp((0.62 - t) / 0.36) * (0.72 + 0.28 * Math.sin(t * 131 + 4 * Math.sin(t * 37 + i)))), 2), 1, 0.05) }, 4) },
   coil: { cook: steps((r, i) => { const x = saw(0.5, t => 100 + 14 * Math.sin(t * 190), 0.2); drive(x, 5); filt(x, 'hp', 700); shape(x, t => Math.exp(-t / 0.13) * (Math.sin(t * 1700 + 9 * Math.sin(t * 610)) > -0.2 ? 1 : 0.15)); add(x, scatter(0.5, 46, 0, 0.26, 800 + i, q => filt(hit(noise(0.01, Math.floor(q(1, 9999))), 0.0009), 'hp', q(2000, 6000)), 1.5), 0, 1.7); add(x, hit(sine(0.5, fall(3400 * r(0.9, 1.1), 180, 0.035)), 0.05), 0, 0.5); return finish(filt(x, 'hp', 160)) }, 3) },
   fists: { cook: steps((r, i) => finish(shape(filt(noise(0.2, 900 + i), 'bp', line([0, 380], [0.075, 1500 * r(0.85, 1.15)], [0.2, 420]), 1.3), t => Math.sin(Math.PI * clamp(t / 0.17)) ** 2)), 3) },
@@ -169,7 +170,7 @@ for (const k of Object.keys(THROATS) as ZKind[]) SFX[`groan-${k}`] = { cook: Arr
 
 /** Loudness on the way out, how much of the hills comes back, and how soon the same thing may sound again. */
 export const MIX: Record<string, [gain: number, hills: number, again: number]> = {
-  pistol: [0.34, 0.35, 0.05], smg: [0.2, 0.18, 0.045], rifle: [0.42, 0.6, 0.06], shotgun: [0.5, 0.5, 0.06], launcher: [0.5, 0.3, 0.05], crossbow: [0.42, 0.18, 0.05], flamer: [0.17, 0.08, 0.09], coil: [0.24, 0.25, 0.06], fists: [0.2, 0, 0.05], thud: [0.42, 0.12, 0.04],
+  pistol: [0.34, 0.35, 0.05], smg: [0.2, 0.18, 0.045], rifle: [0.42, 0.6, 0.06], shotgun: [0.5, 0.5, 0.06], launcher: [0.5, 0.3, 0.05], crossbow: [0.42, 0.18, 0.05], needles: [0.24, 0.1, 0.05], flamer: [0.17, 0.08, 0.09], coil: [0.24, 0.25, 0.06], fists: [0.2, 0, 0.05], thud: [0.42, 0.12, 0.04],
   hit: [0.15, 0.03, 0.035], kill: [0.27, 0.1, 0.04], killbig: [0.5, 0.25, 0.08], blast: [0.55, 0.45, 0.06], boom: [0.85, 0.7, 0.1], bite: [0.42, 0.1, 0.08], heart: [0.7, 0, 0.4],
   item: [0.13, 0.06, 0.03], cash: [0.26, 0.1, 0.1], card: [0.3, 0.05, 0.03], crate: [0.5, 0.35, 0.2], wood: [0.45, 0.2, 0.1], splash: [0.11, 0.03, 0.07],
   stepdirt: [0.07, 0, 0.12], steproad: [0.055, 0.02, 0.12], stepsand: [0.075, 0, 0.12], stepsnow: [0.09, 0, 0.12],
@@ -178,6 +179,6 @@ export const MIX: Record<string, [gain: number, hills: number, again: number]> =
   'groan-walker': [0.17, 0.2, 0.12], 'groan-turned': [0.26, 0.45, 0.12], 'groan-crawler': [0.15, 0.12, 0.12], 'groan-runner': [0.2, 0.25, 0.12], 'groan-bloat': [0.24, 0.2, 0.12], 'groan-stilt': [0.17, 0.7, 0.12], 'groan-surfer': [0.17, 0.2, 0.12], 'groan-diver': [0.28, 0.25, 0.12], 'groan-skier': [0.18, 0.3, 0.12], 'groan-climber': [0.27, 0.35, 0.12],
   'groan-heap': [0.55, 0.7, 0.4], 'groan-hull': [0.55, 0.7, 0.4], 'groan-snowball': [0.55, 0.7, 0.4],
 }
-export const GUNS: Record<Cls, string> = { pistol: 'pistol', crossbow: 'crossbow', fists: 'fists', smg: 'smg', flamer: 'flamer', rifle: 'rifle', coil: 'coil', shotgun: 'shotgun', launcher: 'launcher', medic: 'pistol' }
+export const GUNS: Record<Cls, string> = { pistol: 'pistol', crossbow: 'crossbow', fists: 'fists', smg: 'smg', flamer: 'flamer', rifle: 'rifle', coil: 'coil', shotgun: 'shotgun', launcher: 'launcher', medic: 'pistol', needles: 'needles' }
 export type { Mod }
 export { half }

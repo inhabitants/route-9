@@ -54,6 +54,21 @@ function ski(side: number): THREE.Mesh {
   return m
 }
 
+let pins: { geo: THREE.BufferGeometry; mat: THREE.Material } | null = null
+/** Three needles, one between every two fingers. */
+function fan(reach: number): THREE.Mesh {
+  if (!pins) {
+    const b = new Build(9)
+    for (const i of [-1, 0, 1]) b.cyl(0.012, 0.002, 0.3, 0xdfe6ee, Math.sin(i * 0.26) * 0.15, -Math.cos(i * 0.26) * 0.15, 0, { rz: i * 0.26 })
+    pins = { geo: b.geometry(), mat: paintMaterial() }
+  }
+  const m = new THREE.Mesh(pins.geo, pins.mat)
+  m.position.set(0, -reach, 0)
+  m.castShadow = true
+  m.frustumCulled = false
+  return m
+}
+
 const WHOLE: Partial<Record<ZKind | 'person', 'heap' | 'hull' | 'snowball'>> = { heap: 'heap', hull: 'hull', snowball: 'snowball' }
 /** The middle of the snowball, and how far it is to the ground. */
 const BALL = 1.88
@@ -76,6 +91,8 @@ export class Body {
   private shift = 0
   private skeleton: THREE.Skeleton | null = null
   private skis: THREE.Mesh[] = []
+  /** Right hand first. */
+  private pins: THREE.Mesh[] = []
   private roll = 0
   private left = false
   private lastKick = 0
@@ -117,7 +134,7 @@ export class Body {
     if (kind === 'skier') { this.skis = [ski(1), ski(-1)]; this.root.add(...this.skis) }
     if (kind === 'turned') l.rot.value = 1
     if (kind === 'crawler') for (const i of [7, 9]) this.bones[i]!.scale.setScalar(0.02) // only the upper half made it
-    if (kind === 'person') { l.tint.value.set(0, 1.08, 1.22); const g = CAST[cls].hold.gun; if (g) { this.held = gun(g); this.root.add(this.held) } }
+    if (kind === 'person') { l.tint.value.set(0, 1.08, 1.22); const g = CAST[cls].hold.gun; if (g) { this.held = gun(g); this.root.add(this.held) } if (cls === 'needles') this.pins = [6, 4].map(i => { const f = fan(r.arm[1] - 0.02); this.bones[i]!.add(f); return f }) }
   }
 
   /** The sticker they were wearing when it happened: that is how you know who it was. */
@@ -272,6 +289,7 @@ export class Body {
     const b = this.bones, r = this.rig!, H = CAST[this.cls].hold, G = CAST[this.cls].gait
     if (kick > this.lastKick + 0.3) this.left = !this.left
     this.lastKick = kick
+    this.pins.forEach((f, i) => { f.visible = !off && !(kick > 0.35 && (i === 1) === this.left) })
     if (off) return
     const out = Math.sin(Math.min(1, kick) * Math.PI * 0.5), turn = (this.left ? -1 : 1) * out * 0.7
     b[1]!.rotation.y += turn * aim

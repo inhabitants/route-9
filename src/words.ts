@@ -94,7 +94,7 @@ const PT = {
   'Three made the bus': 'Três pegaram o ônibus',
   'Four made the bus': 'Quatro pegaram o ônibus',
   'All five made the bus': 'Os cinco pegaram o ônibus',
-  'All ten made the bus': 'Os dez pegaram o ônibus',
+  'All eleven made the bus': 'Os onze pegaram o ônibus',
   'Inside': 'Lá dentro',
   'Safe on the bus': 'A salvo no ônibus',
   'Number {n} today': 'Número {n} de hoje',
@@ -168,6 +168,7 @@ const CAST_PT: Record<Cls, { gun: string; joins: string[]; loses: string[] }> = 
   crossbow: { gun: 'Balestra', joins: ['Silêncio. Eles ouvem até respiração.'], loses: ['Descansa. Eu acho quem fez isso.'] },
   coil: { gun: 'Bobina', joins: ['Não encosta na parte azul.', 'Só explodiu duas vezes!'], loses: ['Não, não, não. Volta.'] },
   fists: { gun: 'Punhos', joins: ['Agora virou espetáculo.', 'Arma é pra quem não tem amigos.'], loses: ['Lutou bem. Palmas.'] },
+  needles: { gun: 'Agulhas', joins: ['Eu só estava esperando o ônibus.', 'Ninguém sangra na camiseta.'], loses: ['Eu ainda devia uma jaqueta pra essa pessoa.'] },
 }
 const PERK_PT: Record<PerkId, [name: string, text: string]> = {
   hollow: ['Ponta oca', 'A pistola bate 60% mais forte'],
@@ -187,6 +188,8 @@ const PERK_PT: Record<PerkId, [name: string, text: string]> = {
   volts: ['Alta tensão', 'A faísca bate 40% mais forte'],
   iron: ['Mãos de ferro', 'Os socos batem 50% mais forte'],
   cape: ['Braço aberto', 'Os socos vão mais longe, em toda a volta'],
+  cushion: ['Alfineteiro cheio', 'Mais duas agulhas em cada arremesso'],
+  hem: ['Ponto duplo', 'As agulhas prendem o dobro do tempo, 25% mais fortes'],
   firebolt: ['Flechas de fogo', 'Ash acende cada flecha que Rook solta'],
   livewire: ['Fio desencapado', 'Volt eletrifica as luvas de Azul: cada soco pula pra mais 2'],
   oven: ['Saindo do forno', 'As granadas de Nana põem fogo em quem está em volta'],
@@ -195,6 +198,7 @@ const PERK_PT: Record<PerkId, [name: string, text: string]> = {
   asnew: ['Médico de ringue', 'Cada cura joga pra trás quem estiver perto'],
   shock: ['Granada de choque', 'Quem a explosão deixa de pé fica sem se mexer'],
   cross: ['Fogo cruzado', 'Dot e Spike atravessam mais um corpo'],
+  seam: ['Quietinho, meu bem', 'Em quem Aria pregou, a granada de Nana bate o dobro'],
   wetfeet: ['Pé molhado', 'No mar, a faísca acha todo mundo que está na água'],
   drygrass: ['Capim seco', 'No Campo, o fogo passa de um pro outro'],
   thinair: ['Ar rarefeito', 'Na Serra, o rifle alcança 40% mais longe e atravessa mais um'],

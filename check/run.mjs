@@ -28,7 +28,7 @@ function profiles(group) {
   switch (group) {
     case 'player': return ['stands', 'clumsy', 'average', 'good']
     case 'place': return ['meadow', 'shore', 'snow']
-    case 'lead': return ['pistol', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
+    case 'lead': return ['pistol', 'needles', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
     case 'trip':
     case 'booth':
     case 'pair':

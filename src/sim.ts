@@ -5,7 +5,7 @@ import { along, brew, front, inLane, type Peril, wayOut } from './peril'
 import { deal, PERK, type Perk, type PerkId, type Taken } from './perks'
 import { type Place, STOP } from './places'
 
-export type Cls = 'pistol' | 'shotgun' | 'rifle' | 'smg' | 'medic' | 'launcher' | 'flamer' | 'crossbow' | 'coil' | 'fists'
+export type Cls = 'pistol' | 'shotgun' | 'rifle' | 'smg' | 'medic' | 'launcher' | 'flamer' | 'crossbow' | 'coil' | 'fists' | 'needles'
 export type ZKind = 'walker' | 'crawler' | 'runner' | 'bloat' | 'stilt' | 'heap' | 'turned' | 'surfer' | 'diver' | 'hull' | 'skier' | 'climber' | 'snowball'
 
 /** `way` is what leaves the hand: a bullet unless it says otherwise. `pierce` counts bodies: for the coil, how many the spark visits. */
@@ -21,6 +21,7 @@ export const GUN: Record<Cls, Gun> = {
   crossbow: { dmg: 2.5, rate: 0.95, range: 8.6, pellets: 1, acc: 0.97, pierce: 1, kick: 1, pin: 0.9 },
   coil: { dmg: 1.05, rate: 1.25, range: 5.6, pellets: 1, acc: 1, pierce: 3, kick: 0.6, way: 'arc', pin: 0.25 },
   fists: { dmg: 2.5, rate: 2.1, range: 1.15, pellets: 1, acc: 1, pierce: 9, kick: 5.5, way: 'fist', wide: 0.95 },
+  needles: { dmg: 0.85, rate: 1.15, range: 6.4, pellets: 3, acc: 0.92, pierce: 1, kick: 0.5, pin: 0.6 },
 }
 
 interface ZSpec { hp: number; speed: number; r: number; bite: number; reach: number; windup: number; rest: number; score: number; cells: number }
@@ -125,7 +126,7 @@ export type Ev =
 export interface Input { x: number; z: number }
 
 /** Everyone who can be driving when a trip begins. The order is the order of the queue. */
-export const LEADS: Cls[] = ['pistol', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
+export const LEADS: Cls[] = ['pistol', 'needles', 'crossbow', 'fists', 'smg', 'flamer', 'rifle', 'coil', 'shotgun', 'launcher', 'medic']
 /** What a trip carries from one stop to the next. */
 export interface Trip { /** Two people start it together: there are two to drive from the first step. */ two?: boolean; /** Somebody has already come for the second pair of hands. */ guest?: boolean; /** An event floor: the last bus is the last bus. */ booth?: boolean; stop: number; place: Place; squad: Cls[]; /** Everyone on the bus who has no place in the squad yet. */ inside: Cls[]; seen: Cls[]; taken: Taken; level: number; points: number; camp: Camp | null; seed: number | null }
 /** What the last one to fall here left behind: how many they had found, and who they were. */
@@ -325,6 +326,7 @@ export class Sim {
     if (cls === 'launcher') { g.blast! *= 1 + h('bang') * 0.3; g.dmg *= 1 + h('bang') * 0.15; g.pellets += h('tube') }
     if (cls === 'flamer') { g.range *= 1 + h('jet') * 0.3; g.burn! *= 1 + h('tar') }
     if (cls === 'crossbow') { g.pellets += h('bolts'); g.dmg *= 1 + h('barbs') * 0.4; g.pin! *= 1 + h('barbs') * 0.5; if (this.on('firebolt')) g.burn = 2.4 * (1 + h('tar')) }
+    if (cls === 'needles') { g.pellets += h('cushion') * 2; g.pin! *= 1 + h('hem'); g.dmg *= 1 + h('hem') * 0.25 }
     if (cls === 'coil') { g.pierce += h('jump') * 2; g.dmg *= 1 + h('volts') * 0.4 }
     if (cls === 'fists') { g.dmg *= 1 + h('iron') * 0.5; g.range *= 1 + h('cape') * 0.35; g.kick *= 1 + h('cape') * 0.5; g.wide! += h('cape') * 0.6 }
     return g
@@ -719,7 +721,7 @@ export class Sim {
       return
     }
     for (let i = 0; i < g.pellets; i++) {
-      const fan = g.pellets > 1 ? ((i + 0.5) / g.pellets - 0.5) * (p.cls === 'shotgun' ? 0.62 : 0.22) : 0
+      const fan = g.pellets > 1 ? ((i + 0.5) / g.pellets - 0.5) * (p.cls === 'shotgun' ? 0.62 : p.cls === 'needles' ? 0.42 : 0.22) : 0
       const a = base + fan + (this.r() < g.acc ? 0 : (this.r() - 0.5) * 0.5)
       const dx = Math.sin(a), dz = Math.cos(a)
       const hits = this.zeds
@@ -745,9 +747,10 @@ export class Sim {
       for (const o of [...this.zeds]) {
         const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz) || 0.01, gap = d - ZED[o.kind].r
         if (gap >= s.blast) continue
+        const sewn = o.pin > 0 && this.on('seam') ? 2 : 1
         if (s.burn) o.burn = Math.max(o.burn, s.burn)
         if (s.pin && !isBoss(o.kind)) o.pin = Math.max(o.pin, s.pin)
-        this.hurt(o, s.dmg * (gap < s.blast * 0.5 ? 1 : 0.6), dx / d, dz / d, s.kick)
+        this.hurt(o, s.dmg * sewn * (gap < s.blast * 0.5 ? 1 : 0.6), dx / d, dz / d, s.kick)
       }
     }
     this.shells = this.shells.filter(s => s.t > 0)
@@ -1077,7 +1080,7 @@ export class Sim {
     const L = this.duo ? this.middle : this.team[0]
     if (!L) return
     this.lostT -= dt
-    const at = this.queue.findIndex(c => !this.team.some(p => p.cls === c) && !this.inside.includes(c) && !this.ahead.includes(c)) // nobody, once all ten are on the bus
+    const at = this.queue.findIndex(c => !this.team.some(p => p.cls === c) && !this.inside.includes(c) && !this.ahead.includes(c)) // nobody, once all eleven are on the bus
     if (this.lostT <= 0 && !this.lost.length && at >= 0 && this.t < this.bell.leaves - 12) {
       const a = this.joined === 0 ? (this.who() < 0.5 ? 0.35 : Math.PI - 0.35) : this.who() * Math.PI * 2
       const d = this.joined === 0 ? 10 : 14 + this.who() * 5

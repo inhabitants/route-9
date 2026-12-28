@@ -392,6 +392,7 @@ async function play(): Promise<void> {
       case 'shot':
         shooter(e)
         if (e.cls === 'crossbow') fx.bolt(mouth, e.tx, e.tz)
+        else if (e.cls === 'needles') fx.bolt(mouth, e.tx, e.tz, 0.5)
         else fx.shot(mouth, e.tx, e.tz, e.cls === 'shotgun' || e.cls === 'rifle' ? 1.35 : e.cls === 'smg' ? 0.75 : 1)
         kick.set(e.id, 1)
         if (!quiet) sound.shot(e.cls, pan(e.x, e.z))
@@ -537,7 +538,7 @@ async function play(): Promise<void> {
     if (out) sound.win()
     const el = $('end'), on = goesOn(), next = turn(), face = (c: Cls) => `<img alt="${CAST[c].name}" src="${cards.small[c] ?? ''}">`
     const line = (n: number, what: string) => n ? `<li><b>${num(n)}</b><span>${what}</span></li>` : ''
-    ending = () => { el.innerHTML = `<h2>${t(saved + inside.length === LEADS.length ? 'All ten made the bus' : COUNT[saved]!)}</h2>${saved + inside.length ? `<div class="crew">${sim.team.map(p => face(p.cls)).join('')}${inside.length ? `<div><span>${t(out ? 'Inside' : 'Safe on the bus')}</span>${inside.map(face).join('')}</div>` : ''}</div>` : ''}
+    ending = () => { el.innerHTML = `<h2>${t(saved + inside.length === LEADS.length ? 'All eleven made the bus' : COUNT[saved]!)}</h2>${saved + inside.length ? `<div class="crew">${sim.team.map(p => face(p.cls)).join('')}${inside.length ? `<div><span>${t(out ? 'Inside' : 'Safe on the bus')}</span>${inside.map(face).join('')}</div>` : ''}</div>` : ''}
       <div class="big">${num(run!.score)}</div>${board.badgeHtml(run!, daily ? t('Number {n} today', { n: day }) : rank ? t('Number {n} on the board', { n: rank }) : t('Not on the board'))}
       ${board.roadHtml(run!.road, on ? after(sim.place) : undefined)}
       ${record ? `<p class="record">${t('Best ever at {the}', spot(sim.place))}</p>` : ''}

@@ -175,11 +175,11 @@ export class Fx {
     this.rays.instanceColor!.needsUpdate = true
   }
 
-  /** A bolt: slow enough to be seen, quiet enough to have no flash. */
-  bolt(from: THREE.Vector3, tx: number, tz: number): void {
+  /** A bolt: slow enough to be seen, quiet enough to have no flash. `thin` makes a needle of it. */
+  bolt(from: THREE.Vector3, tx: number, tz: number, thin = 1): void {
     const dx = tx - from.x, dz = tz - from.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d
-    this.ray1(from.x, from.y, from.z, tx, 1, tz, 0.55, 0.1, 0.75, 0.95, 1.2)
-    this.ray1(tx - ux * 0.75, 1.05, tz - uz * 0.75, tx + ux * 0.1, 0.98, tz + uz * 0.1, 1.3, 0.24, 0.5, 0.3, 0.16)
+    this.ray1(from.x, from.y, from.z, tx, 1, tz, 0.55 * thin, 0.1, 0.75, 0.95, 1.2)
+    this.ray1(tx - ux * 0.75, 1.05, tz - uz * 0.75, tx + ux * 0.1, 0.98, tz + uz * 0.1, 1.3 * thin, 0.24, thin < 1 ? 1.3 : 0.5, thin < 1 ? 1.4 : 0.3, thin < 1 ? 1.5 : 0.16)
     this.soft.add(0xf2ead8, 0.2, { x: from.x, y: from.y, z: from.z, vx: ux * 0.6, vy: 0.2, vz: uz * 0.6, s: 0.12, grow: 0.5, life: 0.25 })
   }
 

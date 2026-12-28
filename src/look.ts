@@ -143,7 +143,7 @@ export function bodyMaterial(map: THREE.Texture, l: BodyLook, how: 'body' | 'cap
     color: /* glsl */`
       vec3 raw=diffuseColor.rgb;
       diffuseColor.rgb=turn(diffuseColor.rgb,uTint.x); { float L=dot(diffuseColor.rgb,vec3(.3,.59,.11)); diffuseColor.rgb=mix(vec3(L),diffuseColor.rgb,uTint.y)*uTint.z;
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.74,.42)*(L*1.15+.02)+diffuseColor.rgb*.22,uRot*.8);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.74,.42)*(L*1.15+.02)+diffuseColor.rgb*.22,uRot*.8*(1.-.7*smoothstep(.38,.18,max(raw.g,raw.b)/max(raw.r,.04))*smoothstep(.05,.14,raw.r))); // red hair stays red
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(L*.6)+vec3(.13,.10,.12),uDead*.62); }`,
     emit: /* glsl */`
       totalEmissiveRadiance+=vec3(1.,.72,.45)*uFlash*.9;
