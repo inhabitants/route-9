@@ -231,6 +231,15 @@ def dump(o, name, c, W=None, P=None):
     if W is not None: d['w'] = W[lv[L]]
     np.savez(os.path.join(OUT, name + '.npz'), **d); print('OK', name, 'verts', len(L), 'tris', len(tri) // 3)
 
+def hair(o, P, W, c):
+    """Red hair that falls down the back lies against the arms, and the heat gives it to them. It follows the head, and lower down the chest."""
+    me = o.data; im = next(n.image for n in me.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE'); S = im.size[0]; px = np.zeros(S * S * 4, 'f4'); im.pixels.foreach_get(px); px = px.reshape(S, S, 4)
+    uv = np.zeros(len(me.loops) * 2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); vi = np.zeros(len(me.loops), 'i4'); me.loops.foreach_get('vertex_index', vi)
+    q = np.clip(uv.reshape(-1, 3, 2).mean(1) * S, 0, S - 1).astype(int); k = px[q[:, 1], q[:, 0]]; red = (k[:, 0] > .25) & (k[:, 1] < .4 * k[:, 0]) & (k[:, 2] < .85 * k[:, 0])
+    part = np.bincount(vi, np.repeat(red, 3), len(P)) / np.maximum(np.bincount(vi, minlength=len(P)), 1); lo, hi, wide = c['hair']
+    is_hair = (part > .15) & (P[:, 1] > lo - .02) & (np.abs(P[:, 0]) < wide); f = .35 + .65 * np.clip((P[is_hair, 1] - lo) / (hi - lo), 0, 1); W[is_hair] = 0; W[is_hair, 2] = f; W[is_hair, 1] = 1 - f
+    print('  hair', is_hair.sum(), 'below the chin', (is_hair & (P[:, 1] < hi)).sum()); return W
+
 if __name__ == '__main__':
     for name, c in BODY.items():
         if ONLY and name not in ONLY: continue
@@ -240,6 +249,7 @@ if __name__ == '__main__':
         if full: repaint(o, full, c['room'], name)
         W = weights(o, c)
         P = np.array([(v.co.x, v.co.z, -v.co.y) for v in o.data.vertices]); W = rules(P, W, c)
+        if 'hair' in c: W = hair(o, P, W, c)
         if c['curl']: P = fist(P, c)
         if c.get('stretch'):  # arms that reach the ground
             x0 = c['sh'][0] + .03; x = np.abs(P[:, 0]); P[:, 0] = np.sign(P[:, 0]) * np.where(x > x0, x0 + (x - x0) * c['stretch'], x)

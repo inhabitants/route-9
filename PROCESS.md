@@ -334,6 +334,7 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Now** she has a new picture, a new model made from it in Tripo like everybody else's, and boots. Five fingers on each hand, a face, tattoos you can make out.
 - **What went wrong on the way:** the picture that comes with a model gave her face about as much room as the sole of a shoe, in several pieces. The light mesh is now laid out again and painted from the full one: her face takes the largest piece, and the rest of the body gets the same amount of paint everywhere. Before, a tenth of it got less than a fifth of the usual.
 - **Two repairs by hand,** written into the script: hair that had been painted on the skin of her cheeks, and one eye that came out with a blue ring. That eye is now the other one in a mirror.
+- **Her hair** falls over her shoulders, and at first it went up with her arms when she threw. Now it follows her head, and further down her back.
 - **What she costs:** 9,000 triangles where the others have about 7,400, and about 125 KB more to download.
 
 **Not known yet:** what the person directing thinks of her.
