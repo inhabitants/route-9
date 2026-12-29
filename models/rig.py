@@ -3,7 +3,7 @@
 import bpy, bmesh, sys, os, math, numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from joints import BODY, THING
+from joints import BODY, THING, build
 a = sys.argv[sys.argv.index('--') + 1:]; SRC, OUT, ONLY = a[0], a[1], a[2:]
 V = lambda p: Vector((p[0], -p[2], p[1]))  # glTF to Blender
 
@@ -251,6 +251,7 @@ if __name__ == '__main__':
         P = np.array([(v.co.x, v.co.z, -v.co.y) for v in o.data.vertices]); W = rules(P, W, c)
         if 'hair' in c: W = hair(o, P, W, c)
         if c['curl']: P = fist(P, c)
+        P = build(P, c)
         if c.get('stretch'):  # arms that reach the ground
             x0 = c['sh'][0] + .03; x = np.abs(P[:, 0]); P[:, 0] = np.sign(P[:, 0]) * np.where(x > x0, x0 + (x - x0) * c['stretch'], x)
         dump(o, name, c, W, P)

@@ -4,7 +4,7 @@
 import sys, os, json, gzip, io, numpy as np
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from joints import BODY, THING
+from joints import BODY, THING, bones
 RAW, TEX, OUT = sys.argv[1:4]; ADD = sys.argv[4:]
 
 def spread(im, uv, idx):
@@ -50,7 +50,7 @@ for name, c in {**BODY, **THING}.items():
     if 'w' in d:
         W = d['w']; o = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, o, 1); w = np.round(w / w.sum(1, keepdims=True) * 255).astype('i4'); w[:, 0] += 255 - w.sum(1)
         h['b'] = put(o.astype('u1').tobytes()); h['w'] = put(w.astype('u1').tobytes())
-        m = c['m']; J = lambda p, s=1: [round(p[0] * s * m, 4), round(p[1] * m, 4), round(p[2] * m, 4)]; far = c.get('stretch', 1); x0 = c['sh'][0] + .03
+        c = bones(c); m = c['m']; J = lambda p, s=1: [round(p[0] * s * m, 4), round(p[1] * m, 4), round(p[2] * m, 4)]; far = c.get('stretch', 1); x0 = c['sh'][0] + .03
         L = lambda p: ((x0 + (p[0] - x0) * far) if p[0] > x0 else p[0], p[1], p[2])
         mid = lambda k: [0, round(c[k][0] * m, 4), round(c[k][1] * m, 4)]
         h['j'] = [mid('hip'), mid('chest'), mid('neck')] + [q for s in (1, -1) for q in (J(L(c['sh']), s), J(L(c['el']), s), J(L(c['wr']), s))] + [q for s in (1, -1) for q in (J(c['leg'], s), J(c['knee'], s), J(c['ank'], s))]

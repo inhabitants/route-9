@@ -1,6 +1,7 @@
 # Where each body bends, read off its front and side views. Model units: y up, z ahead, x to the character's left.
 # m: metres per unit. tris: how many triangles to keep. curl: how far the fingers close (radians). hand: how much smaller the hands get, and how much of the fan between the fingers is left.
 # head: everything above this height (and inside the box) belongs to the head. chestbox, hipbox, headbox: boxes that never leave that bone.
+import numpy as np
 BODY = {
  'dot':    dict(m=1.92, tris=7000, tex=1024, curl=1.5, hip=(.44,.0), chest=(.53,.0), neck=(.775,.02), sh=(.125,.705,0), el=(.25,.70,0), wr=(.358,.70,0), leg=(.085,.44,0), knee=(.10,.255,0), ank=(.11,.075,0), head=(.80,.16)),
  'bull':   dict(m=2.2,  tris=7000, tex=1024, curl=2.2, hand=(.85,.6), hip=(.34,.0), chest=(.43,.0), neck=(.75,.02), sh=(.175,.675,-.055), el=(.31,.60,-.06), wr=(.402,.487,-.012), leg=(.10,.33,-.01), knee=(.105,.18,-.01), ank=(.115,.06,0), head=(.77,.16)),
@@ -14,7 +15,13 @@ BODY = {
  'volt':   dict(m=1.95, tris=7200, tex=1024, curl=1.3, hip=(.46,.01), chest=(.56,.01), neck=(.79,.03), sh=(.10,.715,.015), el=(.236,.712,.018), wr=(.365,.705,.018), leg=(.065,.44,.02), knee=(.075,.29,.02), ank=(.105,.065,.01), head=(.805,.09), headz=-.035, chestbox=[(-.17,.17,.54,.90,-.4,-.036)]),
  'azul':   dict(m=2.08, tris=7000, tex=1024, curl=1.7, hip=(.47,.0), chest=(.57,.0), neck=(.81,.02), sh=(.13,.748,-.01), el=(.25,.738,-.013), wr=(.355,.712,0), leg=(.07,.45,0), knee=(.09,.26,0), ank=(.11,.06,.0), head=(.825,.07), chestbox=[(-.26,.26,.2,.80,-.4,-.072)]),
  # The eleventh: Aria, a character of the studio. Her first body here was made for something else; this one was made like the others.
- 'aria':   dict(m=2.02, glb='aria-h35-light', face=(.8, -.02, .3), room=dict(at=(.838, .0), wide=.062, times=2.6, mid=-.0026, hairline=.93, eye=(-.0245, .9025, .0185, .0145), rub=[(-.0235, .8905, .003, .005)]), tris=9000, tex=2048, hair=(.69, .82, .15), curl=1.5, hip=(.531,.01), chest=(.61,.005), neck=(.822,-.015), sh=(.098,.772,-.02), el=(.241,.758,-.021), wr=(.379,.757,-.014), leg=(.06,.492,.0), knee=(.075,.305,-.005), ank=(.103,.069,-.015), head=(.85,.10)),
+ # build: she came out broader than she is drawn, so the body is taken to the drawing's measures. See build() below.
+ 'aria':   dict(m=1.95, glb='aria-h35-light', face=(.8, -.02, .3), room=dict(at=(.838, .0), wide=.062, times=2.6, mid=-.0026, hairline=.93, eye=(-.0245, .9025, .0185, .0145), rub=[(-.0235, .8905, .003, .005)]), tris=9000, tex=2048, hair=(.69, .82, .15),
+   build=dict(up=[(0, 0), (.13, .126), (.30, .291), (.43, .405), (.48, .455), (.772, .757), (.838, .824), (1, .996)],
+              wide=[(.44, .88), (.52, .87), (.60, .89), (.80, .89), (.842, 1.06)],
+              leg=[(.0, .111, .057, .92), (.06, .105, .056, .92), (.13, .101, .055, .88), (.18, .098, .054, .87), (.24, .089, .053, .79), (.30, .080, .051, .88), (.36, .068, .053, .90), (.42, .067, .056, .90), (.47, .065, .058, .89)],
+              arm=[(.10, 1), (.20, .80), (.36, .78), (.42, .90)], reach=.035),
+   curl=1.5, hip=(.531,.01), chest=(.61,.005), neck=(.822,-.015), sh=(.098,.772,-.02), el=(.241,.758,-.021), wr=(.379,.757,-.014), leg=(.06,.492,.0), knee=(.075,.305,-.005), ank=(.103,.069,-.015), head=(.85,.10)),
  'walker1':dict(m=1.95, tris=4200, tex=512, curl=.3, hip=(.46,-.005), chest=(.55,-.01), neck=(.80,.01), sh=(.115,.742,-.025), el=(.265,.742,-.03), wr=(.415,.718,-.015), leg=(.06,.45,-.01), knee=(.095,.25,-.01), ank=(.125,.07,-.02), head=(.825,.1)),
  'walker2':dict(m=1.9,  tris=4200, tex=512, curl=.3, hip=(.48,0), chest=(.57,0), neck=(.80,.01), sh=(.09,.75,-.02), el=(.225,.748,-.02), wr=(.36,.745,-.02), leg=(.055,.47,0), knee=(.095,.265,-.01), ank=(.105,.07,-.04), head=(.82,.1)),
  'walker3':dict(m=2.0,  tris=4200, tex=512, curl=.3, hip=(.37,-.02), chest=(.46,-.02), neck=(.755,.0), sh=(.15,.69,-.045), el=(.285,.693,-.05), wr=(.415,.668,-.04), leg=(.08,.35,-.03), knee=(.11,.20,-.03), ank=(.11,.06,-.05), head=(.775,.11)),
@@ -78,3 +85,23 @@ THING = {
  'crossbow': dict(size=1.05, turn=-90, at=(-.20, .08, 0), tris=1500, tex=512),
  'coil':     dict(size=.85, turn=-90, at=(-.18, .22, 0), tris=1500, tex=512),
 }
+
+def build(P, c):
+    """Takes a body in its T to other measures. Points near the bones move with them, so the joints go through here too.
+    up: from this height to that one. wide: how wide and deep the trunk and the head are kept, by height. leg: by height, where the middle of a leg is, where it goes,
+    how thick it is kept. arm: how thick, by distance from the middle. reach: how much of the arm's length is given back."""
+    b, P = c.get('build'), np.array(P, 'f8')
+    if not b: return P
+    ease = lambda t: (lambda t: t * t * (3 - 2 * t))(np.clip(t, 0, 1)); by = lambda k, at, i=1: np.interp(at, [r[0] for r in b[k]], [r[i] for r in b[k]])
+    line = lambda at, axis, keys, i: np.interp(at, *zip(*sorted((c[k][axis], c[k][i]) for k in keys)))
+    s, x, y, z = np.where(P[:, 0] < 0, -1, 1), np.abs(P[:, 0]), P[:, 1], P[:, 2]; w = by('wide', y); X, Z = x * w, (z + .01) * w - .01
+    k = ease((.50 - y) / .07); t = by('leg', y, 3); mid = line(y, 1, ('leg', 'knee', 'ank'), 2)
+    X += k * (by('leg', y, 2) + (x - by('leg', y)) * t - X); Z += k * (mid + (z - mid) * t - Z)
+    k = ease((x - .10) / .08) * ease((y - .55) / .05); t = by('arm', x) * k + 1 - k; h, d = line(x, 0, ('sh', 'el', 'wr'), 1), line(x, 0, ('sh', 'el', 'wr'), 2)
+    X += k * (x - .10) * b['reach']; Z += k * (d + (z - d) * t - Z); y = y + k * (h - y) * (1 - t)
+    return np.stack([s * X, np.interp(y, *zip(*b['up'])), Z], 1)
+
+def bones(c):
+    """The same body, with its joints where build() took them."""
+    if 'build' not in c: return c
+    return {**c, **{k: tuple(build([(0, *c[k])], c)[0][1:]) for k in ('hip', 'chest', 'neck')}, **{k: tuple(build([c[k]], c)[0]) for k in ('sh', 'el', 'wr', 'leg', 'knee', 'ank')}}

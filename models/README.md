@@ -11,7 +11,7 @@ blender -b --factory-startup -P models/rig.py -- models/glb <work folder> [names
 python models/pack.py <work folder> models/ground src/pack
 ```
 
-Aria, the eleventh, is a character of the studio, and the first person here whose face has to be right up close. Her model has 4.9 million triangles, thinned to 120,000 before `rig.py` reads it. Her line in `joints.py` asks for three more things: `hair` ties the red hair to the head and not to the arms it lies on, `face` keeps more triangles from the neck up, and `room` lays the light mesh out again and paints it from the full one, with the skin of the face in one large piece, hair cleaned off it, and one eye copied from the other in a mirror. `pack.py` can put her alone into a pack that already exists.
+Aria, the eleventh, is a character of the studio, and the first person here whose face has to be right up close. Her model has 4.9 million triangles, thinned to 120,000 before `rig.py` reads it. Her line in `joints.py` asks for four more things: `hair` ties the red hair to the head and not to the arms it lies on, `face` keeps more triangles from the neck up, and `room` lays the light mesh out again and paints it from the full one, with the skin of the face in one large piece, hair cleaned off it, and one eye copied from the other in a mirror. `build` takes the finished body to the measures of a slimmer picture of her, and `pack.py` moves her joints the same way. `pack.py` can put her alone into a pack that already exists.
 
 ```sh
 python models/pack.py <work folder> models/ground src/pack aria
