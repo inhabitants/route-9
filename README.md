@@ -31,7 +31,7 @@ A stop lasts two and a half minutes if you catch the first bus, and has its own 
 
 **Twelve badges** add up over all your trips. Some take one good run, some take a hundred people on the bus. On Patch, signing in keeps them in your account. Without an account they stay in that browser.
 
-**The scoreboard** on Patch is the same for everybody. One line per person, with their best trip and the stops they reached: red is where they fell. Guests are on it too, under the name the game gave them. Everywhere else the scoreboard is that browser's.
+**The scoreboard** on Patch is the same for everybody. One line per person, with their best trip and the stops they reached: red is where they fell. Everybody is on it under two words the game picked, like Lucky Coyote. An account keeps the same two; the name somebody signed in with is never shown. Everywhere else the scoreboard is that browser's.
 
 **Today's road** (the blue sign on the opening screen, or T) starts at the same stop, with the same driver and the same people out there, for everyone until midnight. It has its own scoreboard.
 

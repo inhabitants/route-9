@@ -11,6 +11,8 @@ export interface Book {
   streak: number; best: number
   /** Days somebody caught the bus on the road of the day, and who has led a trip. */
   days: string[]; leads: Cls[]
+  /** The name the game gave them. An account keeps the first one it gets. */
+  name?: string
   /** When each badge was earned. */
   got: Partial<Record<BadgeId, number>>
   /** The last batch that went into an account, so the same trips never go in twice. */
@@ -43,6 +45,7 @@ export function join(a: Book, b: Book): Book {
   for (const k of SUMS) out[k] = (a[k] ?? 0) + (b[k] ?? 0)
   out.streak = Math.max(a.streak ?? 0, b.streak ?? 0)
   out.best = Math.max(a.best ?? 0, b.best ?? 0)
+  if (a.name ?? b.name) out.name = a.name ?? b.name!
   out.days = [...new Set([...a.days ?? [], ...b.days ?? []])].slice(-60)
   out.leads = [...new Set([...a.leads ?? [], ...b.leads ?? []])]
   for (const [id, at] of Object.entries(b.got ?? {}) as [BadgeId, number][]) out.got[id] = Math.min(at, out.got[id] ?? at)
@@ -62,7 +65,8 @@ export const book = (): Book => { const s = sent(); return join(s ? join(kept(),
 /** One stop more. Says which badges it earned. */
 export function add(now: Partial<Book>): BadgeId[] {
   const was = book().got
-  write(MINE, join(mine(), { ...blank(), ...now }))
+  // Without an account every trip has a name of its own, and the last one is on their line of the board.
+  write(MINE, { ...join(mine(), { ...blank(), ...now }), ...(now.name ? { name: now.name } : {}) })
   const is = book().got
   return BADGES.filter(b => is[b.id] && !was[b.id]).map(b => b.id)
 }

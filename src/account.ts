@@ -2,12 +2,12 @@
 // Anywhere else this whole file says nothing, and the game keeps its books in the browser.
 import type { Line, Run } from './board'
 import * as book from './book'
-import { clean, LETTER, LINES, mark, type Row } from './everyone'
+import { given, LETTER, LINES, mark, type Row } from './everyone'
 import { read, write } from './keep'
 import type { Place } from './places'
 import type { Cls } from './sim'
 
-interface Player { id: string; handle: string | null; name: string | null }
+interface Player { id: string }
 interface Room { send: (m: unknown) => void; leave: () => void; on: (type: 'message', f: (message: unknown, from: string | null) => void) => void }
 interface Desk extends EventTarget {
   getPlayer: () => Promise<Player | null>
@@ -26,7 +26,7 @@ export const PICKS: Pick[] = ['stops', 'dead', 'cards', 'line']
 
 const road = (r: Run['road']): string => r.map(s => s.out ? LETTER[s.place].toUpperCase() : LETTER[s.place]).join('')
 const PLACE = Object.fromEntries(Object.entries(LETTER).map(([p, l]) => [l, p])) as Record<string, Place>
-const show = (r: Row): Line => ({ id: r.k, name: clean(r.name), score: r.score, lead: r.lead as Cls, road: [...r.road].map(l => ({ place: PLACE[l.toLowerCase()] ?? 'meadow', out: l !== l.toLowerCase() })), ...(r.duo ? { duo: true } : {}) })
+const show = (r: Row): Line => ({ id: r.k, name: given(r.name), score: r.score, lead: r.lead as Cls, road: [...r.road].map(l => ({ place: PLACE[l.toLowerCase()] ?? 'meadow', out: l !== l.toLowerCase() })), ...(r.duo ? { duo: true } : {}) })
 
 export class Account {
   private player: Player | null = null
@@ -40,8 +40,8 @@ export class Account {
   constructor(private day: () => string, private changed: () => void) {}
   /** Is there anybody to keep things for us here. */
   get open(): boolean { return !!desk() }
-  /** The name on their account. Somebody who has not picked one yet goes by the name of their trip. */
-  get name(): string { return this.player?.handle ? clean(this.player.name ?? this.player.handle) : '' }
+  /** The name the game gave them, kept in their account. Never the one they signed in with. */
+  get name(): string { return this.player ? given(book.book().name) : '' }
   get known(): boolean { return !!this.player }
   /** Which line on the board is theirs. */
   get me(): string { const key = read(KEY, ''); return this.player ? `p${this.player.id}` : key ? mark(key) : '' }
@@ -108,8 +108,9 @@ export class Account {
   /** A trip is over: it goes on the board, with an account or without one. */
   async post(run: Run): Promise<void> {
     if (!this.open) return
-    if (!this.player && !read(KEY, '')) write(KEY, crypto.randomUUID())
-    const key = read(KEY, ''), a = await this.leave({ type: 'trip', name: run.name, score: run.score, road: road(run.road), lead: run.lead, duo: !!run.duo, ...(run.day ? { day: run.day } : {}), ...(key ? { key } : {}) })
+    if (this.player) await this.sync() // the account may already have a name for them
+    else if (!read(KEY, '')) write(KEY, crypto.randomUUID())
+    const key = read(KEY, ''), a = await this.leave({ type: 'trip', name: this.name || run.name, score: run.score, road: road(run.road), lead: run.lead, duo: !!run.duo, ...(run.day ? { day: run.day } : {}), ...(key ? { key } : {}) })
     if (!a) return
     if (this.player && key) write(KEY, '') // that line is theirs by name now
     if (Array.isArray(a['board'])) this.world = (a['board'] as Row[]).map(show)
@@ -122,7 +123,7 @@ export class Account {
     if (sent) this.track('wish_sent', { ...Object.fromEntries(PICKS.map(p => [p, picks.includes(p)])), wrote: !!text })
     return sent
   }
-  /** Did they play here before they signed in: their line on the board still has the other name. */
+  /** Did they play here before they signed in: their line on the board is not in their account yet. */
   get claims(): boolean { return this.known && !!read(KEY, '') }
   track(name: string, props?: Record<string, string | number | boolean>): void { desk()?.track?.(name, props) }
 }

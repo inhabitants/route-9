@@ -188,7 +188,7 @@ async function play(): Promise<void> {
     settle()
     const { place, lead } = turn()
     if (!daily) board.nextTurn()
-    name = account.name || board.newName()
+    name = account.name || board.newName([...account.world ?? [], ...account.today ?? []])
     beat = shared(daily)[0]?.score ?? 0
     run = { id: `${Date.now()}`, name, score: 0, saved: 0, t: 0, at: Date.now(), road: [], lead, streak: 0, ...(daily ? { day: board.daily().day } : {}) }
     const how = trip(place, lead, null, daily ? board.daily().seed : null)
@@ -250,7 +250,7 @@ async function play(): Promise<void> {
   function welcome(): void {
     if (!account.returned || !ready || !demo || menu.open) return
     account.returned = false
-    // The trip they made before they had a name is still on the board under the other one.
+    // The trip they made before they signed in goes into their account.
     const best = board.top()[0]
     if (account.claims && best) void account.post(best)
     menu.show('badges')
@@ -592,7 +592,7 @@ async function play(): Promise<void> {
     const eleven = saved + inside.length === LEADS.length
     const earned = EVENT ? [] : book.add({
       trips: run.road.length === 1 ? 1 : 0, stops: out ? 1 : 0, ends: last3 ? 1 : 0, bus: run.saved, kills: sim.kills, rest: sim.rested ? 1 : 0, late: out && sim.missed ? 1 : 0,
-      full: saved === RULES.teamMax ? 1 : 0, all: out && eleven ? 1 : 0, duo: last3 && run.duo ? 1 : 0, streak: sim.best, best: run.score, days: out && run.day ? [run.day] : [], leads: run.road.length === 1 ? [run.lead] : [],
+      full: saved === RULES.teamMax ? 1 : 0, all: out && eleven ? 1 : 0, duo: last3 && run.duo ? 1 : 0, streak: sim.best, best: run.score, days: out && run.day ? [run.day] : [], leads: run.road.length === 1 ? [run.lead] : [], name: run.name,
     })
     if (last3 || !out) settle()
     const place = () => { const rows = shared(!!run!.day), mine = rows.some(r => r.id === run!.id); return { rows, me: mine ? run!.id : account.me, rank: mine ? rows.findIndex(r => r.id === run!.id) + 1 : account.world ? account.rank(rows, run!.score) : run!.day ? day : rank } }

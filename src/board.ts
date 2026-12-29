@@ -16,8 +16,8 @@ const ROWS = 8
 const wire = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('route9')
 
 /** No typing in a queue: every trip gets a name anyone can read out loud, and nobody on the board has it already. */
-export function newName(): string {
-  const taken = new Set([...top(), ...topToday(), ...Object.values(read<Partial<Record<Place, Camp | null>>>(CAMP, {}))].map(r => r?.name)), pick = (l: string[]) => l[Math.floor(Math.random() * l.length)]
+export function newName(more: { name: string }[] = []): string {
+  const taken = new Set([...more, ...top(), ...topToday(), ...Object.values(read<Partial<Record<Place, Camp | null>>>(CAMP, {}))].map(r => r?.name)), pick = (l: string[]) => l[Math.floor(Math.random() * l.length)]
   for (;;) { const name = `${pick(FIRST)} ${pick(SECOND)}`; if (!taken.has(name)) return name }
 }
 /** The road used to go on for ever. A trip from those days counts as far as it goes now. */

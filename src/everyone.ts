@@ -11,8 +11,11 @@ export const LINES = 100
 /** More than anybody has ever scored on three stops, several times over. */
 const MOST = 60_000
 
-/** A name somebody chose for themselves, safe to write on a page. */
-export const clean = (s: string): string => [...s.replace(/[<>&"'`\u0000-\u001f\u007f]/g, '').trim()].slice(0, 18).join('')
+/** Nobody types a name here, so nobody can write something rude on the board, or give their own away: it is two words from the lists. */
+export function given(name: unknown): string {
+  const [first, second, more] = `${name}`.split(' ')
+  return !more && FIRST.includes(first!) && SECOND.includes(second!) ? `${first} ${second}` : ''
+}
 /** Whoever plays without an account is known by a secret their browser keeps. The board only shows what comes out of this. */
 export function mark(secret: string): string {
   let a = 0xdeadbeef, b = 0x41c6ce57
@@ -23,15 +26,13 @@ export function mark(secret: string): string {
 }
 
 /** Reads a trip that came from a page. Null when nobody could have made it. */
-export function line(m: Record<string, unknown>, k: string, name: string | null, at: number): Row | null {
-  const { score, road, lead } = m, [first, second, more] = `${m['name']}`.split(' ')
+export function line(m: Record<string, unknown>, k: string, at: number): Row | null {
+  const { score, road, lead } = m, name = given(m['name'])
   if (typeof score !== 'number' || !Number.isInteger(score) || score <= 0 || score > MOST) return null
   if (typeof road !== 'string' || !/^[MSW]{0,2}[MSWmsw]$/.test(road) || new Set(road.toLowerCase()).size < road.length) return null
   if (typeof lead !== 'string' || !/^[a-z]{3,9}$/.test(lead)) return null
-  // Nobody types a name here: it is the one on their account, or two words from the lists.
-  const known = !more && FIRST.includes(first!) && SECOND.includes(second!)
-  if (!name && !known) return null
-  return { k, name: name ?? `${first} ${second}`, score, road, lead, ...(m['duo'] ? { duo: 1 as const } : {}), at }
+  if (!name) return null
+  return { k, name, score, road, lead, ...(m['duo'] ? { duo: 1 as const } : {}), at }
 }
 
 /** One line per person, the best trip they made. `was`: who they were before they signed in. */
