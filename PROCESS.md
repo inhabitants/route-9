@@ -342,4 +342,4 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **They were right again:** of the three pictures made for her, the 3D came from the broadest one. Measured against the slim one, her arms and calves were a quarter too thick, and she stood with her feet twice as far apart.
 - **Now** the same body is taken to the measures of the slim picture, joints and all, by a script (`build` in `models/joints.py`): narrower shoulders and shirt, thinner arms and legs, feet under her, a head a little larger for the body. She is 1.91 metres instead of 1.99. The face is the same one, and nobody else in the game changed.
 
-**Not known yet:** whether this is the build they had in mind.
+**Asked whether this is the build they had in mind,** they said to publish it. This went out as 1.4.0.
