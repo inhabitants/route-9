@@ -298,3 +298,13 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Checked** with the bots, sixty runs of each kind of player with and without her: 83, 100 and 95 in a hundred reach the bus, against 88, 97 and 98 before. With sixty runs, a difference that size is within chance. As the leader she is in the middle of the group.
 
 **Not known yet:** how she feels in the hand. No person has played her.
+
+## 29 December 2026: you can see who Aria is holding
+
+- **Where:** Claude Code (Claude Opus 5.6). The person played her and said: she belongs with the others, she could reach a little further, and you cannot feel that the needles hold anybody.
+- **Why you could not feel it:** nothing on the screen said so. They stopped walking for 0.6 seconds and that was all, and all three needles went for the same one. Somebody was held 20% of the time, two at once 2% of the time.
+- **Now:** the three needles stand in the ground around their feet, each with a pink thread pulled tight to the body. Whoever is held pulls and thrashes without getting anywhere. The needles going in have a sound of their own, and so does the thread when it gives.
+- **Every needle looks for somebody who is still walking**, so one throw can hold three. They hold for 1.4 seconds, and she reaches 7.4 metres instead of 6.4. Somebody is held 46% of the time now, two or more 15%.
+- **Checked** with the bots: 79, 100 and 96 in a hundred reach the bus (clumsy, average, good), against 83, 100 and 95 before. Within chance.
+
+**Not known yet:** whether a person feels it now.

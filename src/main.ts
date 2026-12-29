@@ -70,6 +70,8 @@ async function play(): Promise<void> {
   let sim = new Sim(9), demo = true, name = '', run: board.Run | null = null, endAt = 0, clock = 0, acc = 0, stop = 0, slow = 0, groanAt = 0, liveAt = 0
   const people = new Map<number, Body>(), zeds = new Map<number, Body>(), klass = new Map<number, Cls>(), rise = new Map<number, number>(), kick = new Map<number, number>(), swing = new Map<number, number>(), steps = new Map<number, { x: number; z: number; side: number }>(), jets = new Map<number, { range: number; t: number }>()
   let corpses: { body: Body; t: number; side: number; vx: number; vz: number }[] = []
+  /** Whoever Aria's needles were holding a moment ago, and where. */
+  const sewn = new Map<number, { x: number; z: number }>()
   const told = new Set<string>()
   /** The road of the day, instead of the next one in line. */
   let daily = false
@@ -109,7 +111,7 @@ async function play(): Promise<void> {
 
   function enter(how: Trip, asDemo: boolean): void {
     for (const b of [...people.values(), ...zeds.values(), ...corpses.map(c => c.body)]) b.dispose()
-    for (const m of [people, zeds, klass, rise, kick, swing, steps, jets, told]) m.clear()
+    for (const m of [people, zeds, klass, rise, kick, swing, steps, jets, told, sewn]) m.clear()
     corpses = []
     demo = asDemo
     const here = STOP[how.place]
@@ -409,6 +411,13 @@ async function play(): Promise<void> {
         if (e.hits) stop = Math.max(stop, 0.018)
         break
       }
+      case 'sewn': {
+        const z = sim.zeds.find(q => q.id === e.id)
+        if (z) fx.nail(z.x, z.z, ZED[z.kind].r + 0.3)
+        stop = Math.max(stop, 0.016)
+        if (!quiet) sound.sewn(pan(e.x, e.z))
+        break
+      }
       case 'charge': { const z = sim.zeds.find(q => q.id === e.id); if (z && !quiet) { sound.charge(z.kind, pan(z.x, z.z)); once('charge', 'It charges. Step aside', 1.6) } stage.shake = Math.max(stage.shake, 0.35); break }
       case 'bank': if (!quiet) { sound.bank(e.n, e.broken); bank(e.n, e.mult, e.gain, e.broken) } break
       case 'supply': if (!quiet) sound.crate(pan(e.x, e.z)); once('supply', 'Supplies coming down', 2); break
@@ -599,8 +608,13 @@ async function play(): Promise<void> {
       b.flash.value = Math.max(0, b.flash.value - dt * 7)
       const up1 = z.named === 'waits' ? 1 : Math.max(0, (rise.get(z.id) ?? 0) - dt * 1.3)
       rise.set(z.id, up1)
-      b.pose(dt, { speed: Math.hypot(z.vx, z.vz), swing: strike(z, dt), fall: up1 })
+      b.pose(dt, { speed: Math.hypot(z.vx, z.vz), swing: strike(z, dt), fall: up1, stuck: z.sewn ? Math.min(1, z.sewn * 12) : 0 })
     }
+    // What Aria's needles hold, and whoever has just got loose or stopped needing it.
+    const held = sim.zeds.filter(z => z.sewn > 0)
+    fx.sew(held.map(z => ({ x: z.x, y: sunk(z.x, z.z), z: z.z, r: ZED[z.kind].r + 0.3, h: z.kind === 'crawler' ? 0.3 : z.kind === 'stilt' ? 1.7 : 1.05, face: z.face, age: z.sewn, left: z.pin })))
+    for (const [id, s] of sewn) if (!held.some(z => z.id === id)) { sewn.delete(id); fx.snap(s.x, s.z, 0.6); if (!demo) sound.snap(pan(s.x, s.z)) }
+    for (const z of held) sewn.set(z.id, { x: z.x, z: z.z })
     for (const c of corpses) {
       c.t += dt
       const e = Math.exp(-c.t * 5)
