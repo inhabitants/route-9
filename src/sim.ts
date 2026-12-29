@@ -21,7 +21,7 @@ export const GUN: Record<Cls, Gun> = {
   crossbow: { dmg: 2.5, rate: 0.95, range: 8.6, pellets: 1, acc: 0.97, pierce: 1, kick: 1, pin: 0.9 },
   coil: { dmg: 1.05, rate: 1.25, range: 5.6, pellets: 1, acc: 1, pierce: 3, kick: 0.6, way: 'arc', pin: 0.25 },
   fists: { dmg: 2.5, rate: 2.1, range: 1.15, pellets: 1, acc: 1, pierce: 9, kick: 5.5, way: 'fist', wide: 0.95 },
-  needles: { dmg: 0.85, rate: 1.15, range: 6.4, pellets: 3, acc: 0.92, pierce: 1, kick: 0.5, pin: 0.6 },
+  needles: { dmg: 0.85, rate: 1.15, range: 7.4, pellets: 3, acc: 0.92, pierce: 1, kick: 0.5, pin: 1.4 },
 }
 
 interface ZSpec { hp: number; speed: number; r: number; bite: number; reach: number; windup: number; rest: number; score: number; cells: number }
@@ -78,6 +78,8 @@ export interface Zed {
   spot: number; lit: boolean
   /** Seconds left of: burning, being nailed to the ground, a charge (and until the next one). */
   burn: number; pin: number; dash: number; again: number; dx: number; dz: number
+  /** Seconds since Aria's needles went in; 0 when nothing of hers holds them. */
+  sewn: number
 }
 export interface Shell { x: number; z: number; t: number; dmg: number; blast: number; kick: number; burn: number; pin: number }
 export interface Item { id: number; kind: 'cell' | 'med'; x: number; z: number; t: number; pull: number }
@@ -107,6 +109,7 @@ export type Ev =
   | { type: 'flame'; id: number; face: number; range: number }
   | { type: 'arc'; id: number; pts: [number, number][] }
   | { type: 'punch'; id: number; hits: number }
+  | { type: 'sewn'; id: number; x: number; z: number }
   | { type: 'charge'; id: number; kind: ZKind }
   | { type: 'bank'; n: number; mult: number; gain: number; broken: boolean }
   | { type: 'supply'; x: number; z: number }
@@ -351,7 +354,7 @@ export class Sim {
     const zed: Zed = {
       id: this.next++, kind, x, z, vx: 0, vz: 0, face: this.r() * 6.28, hp: s.hp * grow, max: s.hp * grow,
       wind: 0, rest: 0, dodge: 0, side: this.r() < 0.5 ? -1 : 1, hurt: 0, spill: 0, from,
-      burn: 0, pin: 0, dash: 0, again: 3, dx: 0, dz: 0, named: null, cls: null, spot: 0, lit: false,
+      burn: 0, pin: 0, sewn: 0, dash: 0, again: 3, dx: 0, dz: 0, named: null, cls: null, spot: 0, lit: false,
     }
     this.zeds.push(zed)
     this.events.push({ type: 'spawn', id: zed.id, kind })
@@ -720,8 +723,10 @@ export class Sim {
       this.events.push(g.way === 'flame' ? { type: 'flame', id: p.id, face: base, range: g.range } : { type: 'punch', id: p.id, hits })
       return
     }
+    // Every needle goes to somebody who is still walking, as long as there is one more of them in front of her.
+    const each = p.cls === 'needles' ? this.loose(p, base, g) : []
     for (let i = 0; i < g.pellets; i++) {
-      const fan = g.pellets > 1 ? ((i + 0.5) / g.pellets - 0.5) * (p.cls === 'shotgun' ? 0.62 : p.cls === 'needles' ? 0.42 : 0.22) : 0
+      const to = each[i], fan = to ? angle(Math.atan2(to.x - p.x, to.z - p.z) - base) : g.pellets > 1 ? ((i + 0.5) / g.pellets - 0.5) * (p.cls === 'shotgun' ? 0.62 : p.cls === 'needles' ? 0.42 : 0.22) : 0
       const a = base + fan + (this.r() < g.acc ? 0 : (this.r() - 0.5) * 0.5)
       const dx = Math.sin(a), dz = Math.cos(a)
       const hits = this.zeds
@@ -734,7 +739,7 @@ export class Sim {
         .slice(0, g.pierce)
       const end = hits.length === g.pierce || (hits.length && g.pierce === 1) ? hits[hits.length - 1]!.along : g.range + 1
       this.events.push({ type: 'shot', id: p.id, cls: p.cls, x: p.x, z: p.z, tx: p.x + dx * end, tz: p.z + dz * end, hit: hits.length > 0 })
-      for (const h of hits) { if (g.pin && !isBoss(h.z.kind)) h.z.pin = Math.max(h.z.pin, g.pin * (MASS[h.z.kind] ? 0.4 : 1)); if (g.burn) h.z.burn = Math.max(h.z.burn, g.burn); const seen = p.cls === 'rifle' && h.z.spot > 0; if (p.cls === 'pistol' && this.on('spot')) h.z.spot = 3; this.hurt(h.z, g.dmg * (seen ? 2 : 1), dx, dz, g.kick) }
+      for (const h of hits) { if (g.pin && !isBoss(h.z.kind)) h.z.pin = Math.max(h.z.pin, g.pin * (MASS[h.z.kind] ? 0.4 : 1)); if (p.cls === 'needles') this.sew(h.z); if (g.burn) h.z.burn = Math.max(h.z.burn, g.burn); const seen = p.cls === 'rifle' && h.z.spot > 0; if (p.cls === 'pistol' && this.on('spot')) h.z.spot = 3; this.hurt(h.z, g.dmg * (seen ? 2 : 1), dx, dz, g.kick) }
     }
   }
 
@@ -928,7 +933,7 @@ export class Sim {
       z.hurt = Math.max(0, z.hurt - dt)
       z.rest = Math.max(0, z.rest - dt)
       z.dodge = Math.max(0, z.dodge - dt)
-      z.pin = Math.max(0, z.pin - dt)
+      this.hold(z, dt)
       z.spot = Math.max(0, z.spot - dt)
       if (this.scorch(z, dt)) continue
       if (z.named === 'waits') {
@@ -1002,6 +1007,24 @@ export class Sim {
       if (this.bus) this.slideBus(z, s.r, this.bus)
     }
     this.zeds = this.zeds.filter(z => z.hp > 0)
+  }
+
+  /** Nailed to the ground, for as long as it lasts. */
+  private hold(z: Zed, dt: number): void {
+    z.pin = Math.max(0, z.pin - dt)
+    if (z.sewn) z.sewn = z.pin > 0 ? z.sewn + dt : 0
+  }
+  /** Whoever she can reach in front of her and nothing holds yet, the closest first. */
+  private loose(p: Person, face: number, g: Gun): Zed[] {
+    const far = (z: Zed) => Math.hypot(z.x - p.x, z.z - p.z)
+    return this.zeds.filter(z => z.hp > 0 && z.named !== 'waits' && z.pin < 0.25 && far(z) - ZED[z.kind].r < g.range && Math.abs(angle(Math.atan2(z.x - p.x, z.z - p.z) - face)) < 1.1 && (!!this.ride || !blocked(p.x, p.z, z.x, z.z)))
+      .sort((a, b) => far(a) - far(b)).slice(0, g.pellets)
+  }
+  /** The needles that nail them down are there to be seen. */
+  private sew(z: Zed): void {
+    if (isBoss(z.kind) || z.sewn) return
+    z.sewn = 1e-3
+    this.events.push({ type: 'sewn', id: z.id, x: z.x, z: z.z })
   }
 
   /** Fire, one bite of it at a time. True when it was the last one. */
@@ -1213,7 +1236,7 @@ export class Sim {
       for (let i = 0; i < n; i++) { const s = this.free(x + i * 1.1 * b.dir, Math.max(-3.8, Math.min(3.8, z + (i % 2 ? 1 : -0.4) * i * 0.7)), 0.4); this.addZed(this.crowd() < 0.3 ? 'crawler' : this.common(), s.x, s.z) }
     }
     for (const z of [...this.zeds]) {
-      z.hurt = Math.max(0, z.hurt - dt); z.pin = Math.max(0, z.pin - dt); z.spot = Math.max(0, z.spot - dt)
+      z.hurt = Math.max(0, z.hurt - dt); this.hold(z, dt); z.spot = Math.max(0, z.spot - dt)
       if (z.named || this.scorch(z, dt)) continue
       const dx = b.x + b.dir * 3 - z.x, dz = b.z - z.z, d = Math.hypot(dx, dz) || 1, s = z.pin > 0 ? 0 : ZED[z.kind].speed * 0.9, e = 1 - Math.exp(-dt * 6)
       z.face += angle(Math.atan2(dx, dz) - z.face) * (1 - Math.exp(-dt * 7))

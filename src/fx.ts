@@ -7,7 +7,7 @@ import { shadeMaterial } from './props'
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Euler(), C = new THREE.Color()
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0)
 
-const RAYS = 150, PRINTS = 520, AHEAD = new THREE.Vector3(0, 0, 1)
+const RAYS = 150, STITCHES = 240, PRINTS = 520, AHEAD = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0)
 const NADE = new THREE.CapsuleGeometry(0.085, 0.13, 4, 10), NADEM = new THREE.MeshStandardMaterial({ color: 0x3f5a34, roughness: 0.5, metalness: 0.2 })
 
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; life: number; max: number; g: number; spin: number; grow: number }
@@ -109,6 +109,8 @@ export class Fx {
   private rays: THREE.InstancedMesh
   private ray: { t: number; m: THREE.Matrix4 }[] = []
   private rayAt = 0
+  private threads: THREE.InstancedMesh
+  private needles: THREE.InstancedMesh
   private flash: { t: number; max: number; power: number }[] = [{ t: 0, max: 1, power: 0 }, { t: 0, max: 1, power: 0 }, { t: 0, max: 1, power: 0 }]
   private flashAt = 0
   private rings: { mesh: THREE.Mesh; t: number }[] = []
@@ -132,7 +134,16 @@ export class Fx {
     this.prints = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), shadeMaterial(0.42, true), PRINTS)
     this.prints.frustumCulled = false
     this.prints.renderOrder = 1
-    scene.add(this.stains, this.rays, this.prints)
+    this.threads = new THREE.InstancedMesh(this.rays.geometry, this.rays.material, STITCHES)
+    this.threads.frustumCulled = false
+    this.threads.count = 0
+    for (let i = 0; i < STITCHES; i++) { this.threads.setMatrixAt(i, HIDE); this.threads.setColorAt(i, C.set(0xffffff)) }
+    // As long as it is tall, eye up, point down.
+    this.needles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.012, 1, 6), new THREE.MeshLambertMaterial({ color: 0x8fa6c4, emissive: 0x2c3a52 }), STITCHES)
+    this.needles.frustumCulled = false
+    this.needles.castShadow = true
+    this.needles.count = 0
+    scene.add(this.stains, this.rays, this.prints, this.threads, this.needles)
     this.clear()
   }
 
@@ -181,6 +192,46 @@ export class Fx {
     this.ray1(from.x, from.y, from.z, tx, 1, tz, 0.55 * thin, 0.1, 0.75, 0.95, 1.2)
     this.ray1(tx - ux * 0.75, 1.05, tz - uz * 0.75, tx + ux * 0.1, 0.98, tz + uz * 0.1, 1.3 * thin, 0.24, thin < 1 ? 1.3 : 0.5, thin < 1 ? 1.4 : 0.3, thin < 1 ? 1.5 : 0.16)
     this.soft.add(0xf2ead8, 0.2, { x: from.x, y: from.y, z: from.z, vx: ux * 0.6, vy: 0.2, vz: uz * 0.6, s: 0.12, grow: 0.5, life: 0.25 })
+  }
+
+  /**
+   * Whoever Aria has sewn to the ground: three needles around their feet, and a pink thread from each one to the body, pulled tight.
+   * `h`: where the thread is tied. `age`: how long the needles have been in. `left`: how long they will hold.
+   */
+  sew(held: { x: number; y: number; z: number; r: number; h: number; face: number; age: number; left: number }[]): void {
+    let n = 0, m = 0
+    const lay = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, up: THREE.Vector3, thick: number, long: boolean) => {
+      const dx = bx - ax, dy = by - ay, dz = bz - az, d = Math.hypot(dx, dy, dz) || 0.01
+      Q.setFromUnitVectors(up, S.set(dx / d, dy / d, dz / d))
+      return M.compose(P.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), Q, long ? S.set(thick, thick, d) : S.set(thick, d, thick))
+    }
+    for (const q of held) {
+      const drop = Math.max(0, 1 - q.age / 0.1) * 1.6, loose = q.left < 0.22 ? 0.07 : 0.018
+      for (let i = 0; i < 3; i++) {
+        const a = q.face + 0.5 + i * 2.094, sx = Math.sin(a), sz = Math.cos(a), shake = Math.sin(q.age * 95 + i * 2) * loose
+        const gx = q.x + sx * q.r, gz = q.z + sz * q.r, ex = gx + sx * 0.3 + shake, ey = q.y + 0.78 + drop, ez = gz + sz * 0.3
+        if (m >= STITCHES) break
+        this.needles.setMatrixAt(m++, lay(gx, q.y + drop - 0.08, gz, ex, ey, ez, UP, 1, false))
+        if (drop) continue
+        this.threads.setMatrixAt(n, lay(ex, ey - 0.04, ez, q.x + sx * 0.1 + shake, q.y + q.h + shake, q.z + sz * 0.1, AHEAD, 1.7, true))
+        this.threads.setColorAt(n++, C.setRGB(1.5, 0.09, 0.42))
+      }
+    }
+    this.threads.count = n
+    this.needles.count = m
+    this.needles.instanceMatrix.needsUpdate = true
+    this.threads.instanceMatrix.needsUpdate = true
+    this.threads.instanceColor!.needsUpdate = true
+  }
+  /** The needles go in: earth jumps where each one lands. */
+  nail(x: number, z: number, r: number): void {
+    for (let i = 0; i < 9; i++) { const a = i * 0.7 + Math.random(); this.hard.add(place() === 'snow' ? 0xeef4fb : place() === 'shore' ? 0xd8bc8a : 0x8a6a48, { x: x + Math.sin(a) * r, y: 0.1, z: z + Math.cos(a) * r, vx: Math.sin(a) * 1.6, vy: 1.6 + Math.random() * 1.6, vz: Math.cos(a) * 1.6, s: 0.05 + Math.random() * 0.06, life: 0.4 }) }
+    this.ring(x, z, 0xff5c98, r * 1.9)
+  }
+  /** The threads give: what is left of them, and the needles, go up in the air. */
+  snap(x: number, z: number, r: number): void {
+    for (let i = 0; i < 3; i++) { const a = i * 2.094 + Math.random(); this.hot.add(0xf2f7ff, { x: x + Math.sin(a) * r, y: 0.5, z: z + Math.cos(a) * r, vx: Math.sin(a) * 2.6, vy: 3 + Math.random() * 1.5, vz: Math.cos(a) * 2.6, s: 0.06, life: 0.36 }, 1.5) }
+    for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28; this.hot.add(0xff4d8f, { x, y: 0.8, z, vx: Math.sin(a) * 2, vy: 0.8 + Math.random() * 1.6, vz: Math.cos(a) * 2, s: 0.045, life: 0.3 }, 1.4) }
   }
 
   /** Lightning: every leg breaks in a few places, and it is gone before you can look. */

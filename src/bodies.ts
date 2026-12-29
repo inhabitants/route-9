@@ -183,8 +183,8 @@ export class Body {
     return g ? g.localToWorld(to.set(...CAST[this.cls].hold.muzzle)) : this.root.localToWorld(to.set(0, 1.35, 0.95))
   }
 
-  /** speed in m/s; aim 0..1; swing 0..1 through an attack; fall 0..1 when dying. */
-  pose(dt: number, o: { speed: number; aim?: number; swing?: number; fall?: number; kick?: number; cower?: number; side?: number }): void {
+  /** speed in m/s; aim 0..1; swing 0..1 through an attack; fall 0..1 when dying; stuck 0..1: the feet are nailed down and the rest still wants to go. */
+  pose(dt: number, o: { speed: number; aim?: number; swing?: number; fall?: number; kick?: number; cower?: number; side?: number; stuck?: number }): void {
     const k = this.kind, t = performance.now() / 1000 + this.phase, run = Math.min(1, o.speed / 2.2), fall = o.fall ?? 0, sw = o.swing ?? 0
     const G = CAST[this.cls].gait
     this.phase += dt * o.speed * (k === 'stilt' ? 1.7 : k === 'person' ? G.stride : 2.5)
@@ -242,6 +242,16 @@ export class Body {
       R(1, (fast ? 0.35 : 0.2) - w * 0.5, Math.sin(t * 0.9) * 0.15, s * 0.1); R(2, -0.12 - w * 0.2, 0, 0.16 + Math.sin(t * 1.7) * 0.12)
       R(3, arms + Math.sin(t * 1.4) * 0.16 + (fast ? s * 1.1 : 0) - w, 0, wide); R(4, -0.35)
       R(5, arms * 0.85 + Math.sin(t * 1.1 + 2) * 0.16 - (fast ? s * 1.1 : 0) - w, 0, -wide); R(6, -0.45)
+    }
+    if (o.stuck && !fall) {
+      // Everything above the knees goes for you and comes back, two or three times a second. The feet stay.
+      const q = o.stuck, pull = Math.abs(Math.sin(t * 7.5)), y = Math.sin(t * 5.1), w = sw * 0.75
+      b[0]!.position.y = hip - 0.09 * q
+      R(0, (0.16 + 0.2 * pull) * q, y * 0.22 * q, y * 0.1 * q)
+      R(1, (0.3 + 0.42 * pull) * q - w * 0.5, y * 0.4 * q, 0); R(2, (-0.5 - 0.25 * pull) * q, -y * 0.3 * q, y * 0.35 * q)
+      R(3, (-1.35 - 0.55 * pull) * q - w, 0, 0.3 + y * 0.25 * q); R(4, -0.5 + 0.4 * pull)
+      R(5, (-1.75 + 0.55 * pull) * q - w, 0, -0.3 + y * 0.25 * q); R(6, -0.1 - 0.4 * pull)
+      R(7, (-0.55 - 0.2 * pull) * q, 0, 0.16); R(8, 0.32 * q); R(9, (0.2 - 0.2 * pull) * q, 0, -0.16); R(10, 0.22 * q)
     }
     if (fall) {
       const e = 1 - (1 - fall) ** 3, side = o.side ?? 1

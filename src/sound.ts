@@ -170,6 +170,8 @@ export class Sound {
   boom(pan: number): void { this.play('boom', pan); this.duck(0.35, 0.5) }
   bump(): void { this.play('bump'); this.duck(0.6, 0.3) }
   hit(pan: number): void { this.play('hit', pan) }
+  sewn(pan: number): void { this.play('sewn', pan) }
+  snap(pan: number): void { this.play('snap', pan) }
   groan(k: ZKind, pan: number, vol = 1): void { this.play(`groan-${k}`, pan, vol, { wide: 0.08 }) }
   kill(k: ZKind, pan: number): void {
     const big = isBoss(k) || k === 'stilt' || k === 'bloat' || k === 'diver' || k === 'climber'

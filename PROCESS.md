@@ -299,11 +299,21 @@ Alone, the bots print the same numbers as before, to the last digit.
 
 **Not known yet:** how she feels in the hand. No person has played her.
 
+## 29 December 2026: you can see who Aria is holding
+
+- **Where:** Claude Code (Claude Opus 5.6). The person played her and said: she belongs with the others, she could reach a little further, and you cannot feel that the needles hold anybody.
+- **Why you could not feel it:** nothing on the screen said so. They stopped walking for 0.6 seconds and that was all, and all three needles went for the same one. Somebody was held 20% of the time, two at once 2% of the time.
+- **Now:** the three needles stand in the ground around their feet, each with a pink thread pulled tight to the body. Whoever is held pulls and thrashes without getting anywhere. The needles going in have a sound of their own, and so does the thread when it gives.
+- **Every needle looks for somebody who is still walking**, so one throw can hold three. They hold for 1.4 seconds, and she reaches 7.4 metres instead of 6.4. Somebody is held 46% of the time now, two or more 15%.
+- **Checked** with the bots: 79, 100 and 96 in a hundred reach the bus (clumsy, average, good), against 83, 100 and 95 before. Within chance.
+
+**Not known yet:** whether a person feels it now.
+
 ## 29 December 2026: the road has an end
 
 - **Where:** Claude Code (Claude Opus 5.6).
 - **What the person directing said after playing 1.3.1 on their own phone:** it is great and works well there. But the scoreboard only has them on it, and the endless loop is no good: after the third stop the game should end, with the records and how far each person got. Badges that add up over many runs would be good, tied to an account. So would another game by the same people, and a way for whoever finishes to say what they want: more stops, more enemies, other upgrades, a line of their own.
-- **That also answers** what the two sections before last left open: it plays well on a real phone.
+- **That also answers** a question left open above: it plays well on a real phone. They did not say whether they tried two players there.
 - **The end of the line:** three stops, a different place each, and the trip is over. Moving still starts a new run after a fall, because that is quick and people like it. At the end it does not, so nobody loses the screen by accident.
 - **One scoreboard for everybody,** on Patch. It keeps one line per person: their best trip, and a sign for every stop they reached, red where they fell. Guests are on it without signing in, under the name the game gave them. If they sign in later, the line moves to their account.
 - **Twelve badges.** The numbers came from the bots: 40 in a row is about ten more than a good player's usual best, so it takes some trying. They are kept in the browser, and in the account of whoever signs in.
