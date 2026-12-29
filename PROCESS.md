@@ -298,3 +298,19 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Checked** with the bots, sixty runs of each kind of player with and without her: 83, 100 and 95 in a hundred reach the bus, against 88, 97 and 98 before. With sixty runs, a difference that size is within chance. As the leader she is in the middle of the group.
 
 **Not known yet:** how she feels in the hand. No person has played her.
+
+## 29 December 2026: the road has an end
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **What the person directing said after playing 1.3.1 on their own phone:** it is great and works well there. But the scoreboard only has them on it, and the endless loop is no good: after the third stop the game should end, with the records and how far each person got. Badges that add up over many runs would be good, tied to an account. So would another game by the same people, and a way for whoever finishes to say what they want: more stops, more enemies, other upgrades, a line of their own.
+- **That also answers** what the two sections before last left open: it plays well on a real phone.
+- **The end of the line:** three stops, a different place each, and the trip is over. Moving still starts a new run after a fall, because that is quick and people like it. At the end it does not, so nobody loses the screen by accident.
+- **One scoreboard for everybody,** on Patch. It keeps one line per person: their best trip, and a sign for every stop they reached, red where they fell. Guests are on it without signing in, under the name the game gave them. If they sign in later, the line moves to their account.
+- **Twelve badges.** The numbers came from the bots: 40 in a row is about ten more than a good player's usual best, so it takes some trying. They are kept in the browser, and in the account of whoever signs in.
+- **What people ask for** goes to the game's own server on Patch, where only we can read it.
+- **The server** checks what it is told: no more than three stops, no place twice, a score somebody could reach, a name from the game's own list. It cannot tell whether a possible score was really played.
+- **At an event** (`?booth`, `?today`) nothing changed: no accounts, no badges, no questions.
+- **What looking at it changed:** Patch calls every guest "Guest 1234", and the board would have been full of them. On a small phone the button to play again was below the screen, and the last stop's numbers ran off it.
+- **Checked** with the bots, with a script for the scoreboard's rules, on Patch's own test server with a test account, and as a guest who finishes, signs in and finishes again, on five screen sizes.
+
+**Not known yet:** how it feels to reach the end with your own hands. The third stop was played by the game's own pilot. The scoreboard starts empty.

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { buildSync } from 'esbuild'
 import { defineConfig, type Plugin } from 'vite'
 
 const NOTICES = { 'three.js': 'three', 'Barlow Condensed': '@fontsource/barlow-condensed' }
@@ -10,6 +11,8 @@ const guest = (itch: boolean): Plugin => ({
   generateBundle() {
     const source = Object.entries(NOTICES).map(([name, dir]) => `# ${name}\n\n${readFileSync(`node_modules/${dir}/LICENSE`, 'utf8').trim()}\n`).join('\n')
     this.emitFile({ type: 'asset', fileName: 'THIRD-PARTY-NOTICES.md', source })
+    // What Patch runs for everybody, in one file: it can import nothing from outside its own folder.
+    if (!itch) this.emitFile({ type: 'asset', fileName: 'server/room.js', source: buildSync({ entryPoints: ['server/room.ts'], bundle: true, format: 'esm', target: 'es2022', charset: 'utf8', write: false }).outputFiles[0]!.text })
   },
 })
 

@@ -1,10 +1,10 @@
 # Route 9
 
-A two-minute zombie survivor for people standing in a queue. You build your squad on the road: choose who to save, pick an upgrade at every level, and decide when to run for the team bus before it leaves. The squad aims and shoots on its own. The bus then drops everyone who made it at the next stop, and it starts again somewhere harder.
+A two-minute zombie survivor for people standing in a queue. You build your squad on the road: choose who to save, pick an upgrade at every level, and decide when to run for the team bus before it leaves. The squad aims and shoots on its own. The bus then drops everyone who made it at the next stop, and it starts again somewhere harder. Three stops, and the road ends.
 
 **Play it in the browser:** https://patch.gg/games/borderless/route-9
 
-Third version, 26 December 2026: two people can start together on one screen, there is a pause menu, and the game speaks English and Portuguese.
+Fourth version, 29 December 2026: the road has an end, there is one scoreboard for everybody, and badges add up from trip to trip.
 
 ## Play
 
@@ -25,7 +25,13 @@ Third version, 26 December 2026: two people can start together on one screen, th
 - **Esc** pauses, and so do P, the round button in the corner and Start on a gamepad. The menu has the scoreboard, how two people play, the language, three volumes (everything, music, effects) and the way out. M mutes without opening it.
 - **The film** of the game plays from the menu, straight from YouTube, when the game is online. English and Portuguese have a film each. Not on Patch, which lets nothing in from other sites, and not at an event.
 
-A stop lasts two and a half minutes if you catch the first bus, and has its own score. Riding on is optional, and the points add up. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
+A stop lasts two and a half minutes if you catch the first bus, and has its own score. The points add up over three stops, a different place each. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
+
+**The end of the line** comes after the third stop. The screen shows how far everybody got, the badges you earned, another game of ours, and a place to say what you want next: more stops, new enemies, new cards, or a line of your own for somebody to say.
+
+**Twelve badges** add up over all your trips. Some take one good run, some take a hundred people on the bus. On Patch, signing in keeps them in your account. Without an account they stay in that browser.
+
+**The scoreboard** on Patch is the same for everybody. One line per person, with their best trip and the stops they reached: red is where they fell. Guests are on it too, under the name the game gave them. Everywhere else the scoreboard is that browser's.
 
 **Today's road** (the blue sign on the opening screen, or T) starts at the same stop, with the same driver and the same people out there, for everyone until midnight. It has its own scoreboard.
 
@@ -60,7 +66,7 @@ Or step in later: when the second pair of hands moves, that person is in.
 - `?lang=pt` or `?lang=en` sets the language. Without it the game uses the one picked in the menu, or else the browser's.
 - `?stop=meadow`, `shore` or `snow` and `?lead=pistol` (or any other weapon) fix the place and the leader.
 - Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop, the best on today's road and the day's totals. It works offline.
-- Nobody types a name: each run gets one that is easy to read out loud, like Lucky Coyote, on a "Hello, I am" sticker. Scores stay in that browser's local storage.
+- Nobody types a name: each run gets one that is easy to read out loud, like Lucky Coyote, on a "Hello, I am" sticker. At an event, scores stay in that browser's local storage, and there are no accounts, no badges and no questions at the end.
 
 ## Run it
 
@@ -71,6 +77,7 @@ npm run build    # one self-contained dist/index.html
 npm run check    # bots play every stop, every leader and whole trips, and print how hard it is
 npm run check -- 60 duo          # two bots on one squad against one bot alone, 60 runs each. Fails if two people have it much harder
 npm run check -- 60 pair         # the same, with the two of them in it from the first step
+node check/everyone.mjs          # what the shared scoreboard takes in and what it turns away
 sh check/listen.sh band shore    # writes a song to .shots/sound as a wav, with its loudness and tuning
 ```
 
@@ -92,6 +99,11 @@ Built with three.js, TypeScript and Vite. The people, the dead and the heavy pro
 | `src/cast.ts` | The eleven people: walk, voice, how they hold a weapon |
 | `src/perks.ts`, `src/cards.ts` | The pause with three upgrades: rules, then screen |
 | `src/board.ts` | Scores, names, the board on the second monitor |
+| `src/finale.ts` | The end of the line, and what people ask for |
+| `src/book.ts` | The twelve badges |
+| `src/account.ts` | What needs Patch: the account, the shared scoreboard |
+| `src/everyone.ts`, `server/room.ts` | The shared scoreboard: its rules, and the server that keeps it. The server only runs on Patch |
+| `src/others.ts` | The other game at the end |
 | `src/input.ts` | The hands: keys, gamepads, fingers, and which of them is player two |
 | `src/menu.ts` | The pause, its menu and how two people play |
 | `src/words.ts` | Every word on the screen, in English and Portuguese |
@@ -101,6 +113,7 @@ Built with three.js, TypeScript and Vite. The people, the dead and the heavy pro
 | `src/sound.ts` | Plays everything: distance, side, what goes first, how the music follows the trouble |
 | `src/audio/` | Where the sound is made: the strings and drums (`band.ts`), the songs as notes (`score.ts`), guns, feet and the dead (`sfx.ts`). It is cooked beside the game while the page opens |
 | `check/bots.ts`, `check/run.mjs` | The difficulty check, and what runs it |
+| `check/everyone.ts` | The check of the shared scoreboard |
 | `check/listen.ts` | The sound check |
 
 MIT licence. Not affiliated with any team or company.

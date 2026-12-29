@@ -1,25 +1,28 @@
 // Scores stay on this machine. The second monitor is the same file opened with ?board.
+import { FIRST, SECOND } from './everyone'
 import { read, write } from './keep'
-import { type Place, PLACES } from './places'
+import { type Place, PLACES, STOPS } from './places'
 import { type Cls, LEADS } from './sim'
 import { LANG, LANGS, type Lang, num, speak, spot, t } from './words'
 
-/** One trip down the road. It is saved at every stop, so a trip is one line on the board however long it gets. */
-export interface Run { id: string; name: string; score: number; saved: number; t: number; at: number; road: { place: Place; score: number; out: boolean }[]; lead: Cls; streak: number; /** Two people drove it. */ duo?: boolean }
+/** One trip down the road. It is saved at every stop, so a trip is one line on the board. */
+export interface Run { id: string; name: string; score: number; saved: number; t: number; at: number; road: { place: Place; score: number; out: boolean }[]; lead: Cls; streak: number; /** Two people drove it. */ duo?: boolean; /** It was the road of this day. */ day?: string }
+/** What any board shows of a trip, from here or from everybody. */
+export interface Line { id: string; name: string; score: number; lead: Cls; road: { place: Place; out: boolean }[]; duo?: boolean }
 export interface Best { name: string; score: number; lead: Cls; at: number; duo?: boolean }
 interface Day { day: string; saved: number; kills: number; trips: number }
 const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', FACES = 'route9.faces', TURN = 'route9.turn', DAILY = 'route9.today'
 const ROWS = 8
 const wire = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('route9')
 
-const FIRST = 'Lucky Sunny Rusty Dusty Happy Brave Quick Jolly Golden Silver Mighty Swift Clever Cosmic Spicy Salty Fuzzy Breezy Mellow Rowdy Velvet Amber Cobalt Neon Turbo Disco Royal Crispy Merry Bouncy'.split(' ')
-const SECOND = 'Coyote Crow Fox Otter Falcon Moose Badger Heron Pepper Cactus Comet Biscuit Waffle Mango Rocket Anchor Lantern Pelican Lynx Gecko Tiger Panda Yeti Walrus Parrot Beetle Pickle Noodle Donkey Turnip'.split(' ')
 /** No typing in a queue: every trip gets a name anyone can read out loud, and nobody on the board has it already. */
 export function newName(): string {
   const taken = new Set([...top(), ...topToday(), ...Object.values(read<Partial<Record<Place, Camp | null>>>(CAMP, {}))].map(r => r?.name)), pick = (l: string[]) => l[Math.floor(Math.random() * l.length)]
   for (;;) { const name = `${pick(FIRST)} ${pick(SECOND)}`; if (!taken.has(name)) return name }
 }
-export const top = (): Run[] => read<Run[]>(KEY, [])
+/** The road used to go on for ever. A trip from those days counts as far as it goes now. */
+const cut = (r: Run): Run => r.road.length > STOPS ? { ...r, road: r.road.slice(0, STOPS), score: r.road.slice(0, STOPS).reduce((n, s) => n + s.score, 0) } : r
+export const top = (): Run[] => read<Run[]>(KEY, []).map(cut).sort((a, b) => b.score - a.score || a.at - b.at)
 export const best = (): Partial<Record<Place, Best>> => read(BEST, {})
 
 /** Saves the trip as it stands. Says where it landed (1 = first, 0 = off the board) and whether this stop has never been played better. */
@@ -46,7 +49,7 @@ export function daily(): Daily {
   return { day, seed: Math.imul(n, 0x9e3779b1) >>> 0, place: PLACES[n % PLACES.length]!, lead: LEADS[(n * 7 + 3) % LEADS.length]! }
 }
 /** Its own board, wiped every midnight. */
-export const topToday = (): Run[] => { const t = read<{ day: string; runs: Run[] } | null>(DAILY, null); return t?.day === date() ? t.runs : [] }
+export const topToday = (): Run[] => { const t = read<{ day: string; runs: Run[] } | null>(DAILY, null); return t?.day === date() ? t.runs.map(cut) : [] }
 export function saveToday(run: Run): number {
   const list = [...topToday().filter(r => r.id !== run.id), run].sort((a, b) => b.score - a.score || a.at - b.at)
   write(DAILY, { day: date(), runs: list.slice(0, ROWS) })
@@ -76,10 +79,16 @@ export const who = (r: { name: string; duo?: boolean }) => `${r.name}${r.duo ? '
 /** The sticker everybody gets at the door. */
 export const badgeHtml = (r: { name: string; score?: number; duo?: boolean }, note = '') => `<span class="badge"><i>${t('Hello, I am')}</i><b>${who(r)}</b><small>${note || num(r.score ?? 0)}</small></span>`
 
-/** The road so far, one sign per stop, and the one ahead. */
-export function roadHtml(road: Run['road'], next?: Place): string {
-  const far = road.slice(-5), more = road.length - far.length
-  return `<ol class="way">${more ? `<li class="more">${t('{n} more', { n: more })}</li>` : ''}${far.map((s, i) => `<li class="${s.out ? 'out' : 'fell'}${i === far.length - 1 ? ' last' : ''}">${sign(s.place)}<b>${num(s.score)}</b><small>${spot(s.place).place}</small></li>`).join('')}${next ? `<li class="next">${sign(next)}<b>${t('Next')}</b><small>${spot(next).place}</small></li>` : ''}</ol>`
+/** The road, one sign per stop: how each one went, the next one, and what is left to the end of the line. */
+export function roadHtml(road: Run['road'], ahead: Place[] = []): string {
+  return `<ol class="way">${road.map((s, i) => `<li class="${s.out ? 'out' : 'fell'}${i === road.length - 1 ? ' last' : ''}">${sign(s.place)}<b>${num(s.score)}</b><small>${spot(s.place).place}</small></li>`).join('')}${ahead.map((p, i) => `<li class="next${i ? ' later' : ''}">${sign(p)}<b>${t(road.length + i === STOPS - 1 ? 'Last stop' : 'Next')}</b><small>${spot(p).place}</small></li>`).join('')}</ol>`
+}
+/** Who got how far. `mine` is marked, and comes last when it is further down than what fits. */
+export function rowsHtml(rows: Line[], face: (c: Cls) => string, fit: number, mine = ''): string {
+  if (!rows.length) return `<p>${t('The road is empty. Be the first.')}</p>`
+  const at = rows.findIndex(r => r.id === mine), list = rows.slice(0, fit).map((r, i) => ({ r, i }))
+  if (at >= fit) list.splice(-1, 1, { r: rows[at]!, i: at })
+  return `<ol>${list.map(({ r, i }) => `<li class="${r.id === mine ? 'mine' : ''}"><span>${i + 1}</span><img alt="" src="${face(r.lead)}"><b>${who(r)}</b><i class="far">${r.road.map(s => `<i class="${s.out ? '' : 'fell'}">${sign(s.place)}</i>`).join('')}</i><em>${num(r.score)}</em></li>`).join('')}</ol>`
 }
 
 export function showBoard(el: HTMLElement): void {

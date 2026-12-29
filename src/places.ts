@@ -3,6 +3,8 @@ import type { ZKind } from './sim'
 
 export type Place = 'meadow' | 'shore' | 'snow'
 export const PLACES: Place[] = ['meadow', 'shore', 'snow']
+/** A trip goes through each of them once, and then the road ends. */
+export const STOPS = PLACES.length
 
 /** `share` is the top of the roll: the first line that fits wins. `cap` keeps the big ones rare. */
 export interface Crowd { kind: ZKind; from: number; share: number; cap?: (t: number) => number }

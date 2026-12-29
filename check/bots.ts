@@ -337,7 +337,7 @@ if (WHAT === 'duo') duoRuns(WHICH)
 if (WHAT === 'pair') duoRuns(WHICH, true) // the two of them from the first step
 if (WHAT === 'trip') { // how far one squad gets, stop after stop
   let now = N.map(i => trip(PLACES[i % 3], LEADS[i % LEADS.length]))
-  for (let stop = 1; stop <= 5 && now.length; stop++) {
+  for (let stop = 1; stop <= PLACES.length && now.length; stop++) {
     const rows = now.map((h, i) => run(5000 + stop * 991 + i * 77, SKILL[WHICH]!, h))
     line(`${WHICH}, stop ${stop}`, rows)
     now = rows.flatMap(r => r.next ? [r.next] : [])

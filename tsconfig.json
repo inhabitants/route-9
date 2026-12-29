@@ -5,5 +5,5 @@
     "strict": true, "noUnusedLocals": true, "noUnusedParameters": true,
     "skipLibCheck": true, "noEmit": true
   },
-  "include": ["src", "check", "vite.config.ts"]
+  "include": ["src", "server", "check", "vite.config.ts"]
 }

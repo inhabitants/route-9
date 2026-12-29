@@ -1,10 +1,12 @@
 // The pause: a road sign with everything there is to change, how two people play, and the scores.
 // Nobody meets it on the way in. Esc or P, the button in the corner, or Start on a gamepad.
+import type { Account } from './account'
 import * as board from './board'
+import { badgesHtml, count } from './book'
 import { elsewhere, filmHtml, hasFilm } from './film'
 import type { Cls } from './sim'
 import type { Level, Sound } from './sound'
-import { type Lang, lang, LANGS, num, speak, spot, t, type Word } from './words'
+import { type Lang, lang, LANGS, speak, spot, t, type Word } from './words'
 
 type Way = 'up' | 'down' | 'left' | 'right' | 'take' | 'back' | 'menu'
 const KEYS: Record<string, Way> = {
@@ -17,6 +19,7 @@ const ALONE = 45
 
 interface Host {
   sound: Sound
+  account: Account
   /** Can the road stop right now. */
   ready: () => boolean
   /** Is somebody playing, or is this the opening screen. */
@@ -40,7 +43,7 @@ const caps = (up: string, row: string[]) => `<span class="keys"><span class="cap
 export const HANDS = [caps('W', ['A', 'S', 'D']), caps(arrow(0), [arrow(-90), arrow(180), arrow(90)])] as const
 
 export class Menu {
-  private view: 'list' | 'two' | 'best' | 'film' = 'list'
+  private view: 'list' | 'two' | 'best' | 'badges' | 'film' = 'list'
   private on: HTMLElement | null = null
   private at = 0
   private touched = 0
@@ -49,6 +52,7 @@ export class Menu {
   constructor(private el: HTMLElement, private host: Host) {
     // Ahead of everybody else: while the sign is up, no key drives and no key picks a card.
     addEventListener('keydown', e => {
+      if (e.target instanceof HTMLTextAreaElement) return // somebody is writing, not driving
       const way = KEYS[e.code]
       if (!this.open) { if ((way === 'back' || way === 'menu') && !e.repeat && !e.ctrlKey && !e.metaKey) this.show(); return }
       this.touched = performance.now()
@@ -69,12 +73,12 @@ export class Menu {
   /** The film brings its own music. */
   get film(): boolean { return this.open && this.view === 'film' }
 
-  show(): void {
+  show(view: typeof this.view = 'list'): void {
     if (this.open || !this.host.ready()) return
     this.at = this.touched = performance.now()
     this.el.hidden = false
     this.host.opened()
-    this.turn('list')
+    this.turn(view)
   }
   close(): void {
     if (!this.open) return
@@ -83,6 +87,9 @@ export class Menu {
     ;(document.activeElement as HTMLElement | null)?.blur()
     this.host.closed((performance.now() - this.at) / 1000)
   }
+
+  /** The board or the account has news. */
+  fresh(): void { if (this.open && (this.view === 'best' || this.view === 'badges')) { const top = this.el.firstElementChild!.scrollTop; this.turn(this.view, this.on?.dataset['do']); this.el.firstElementChild!.scrollTop = top } }
 
   /** A gamepad has no keydown, so it is looked at every frame. */
   step(): void {
@@ -120,7 +127,8 @@ export class Menu {
     host.sound.wake()
     if (what === 'close') this.close()
     else if (what === 'back') this.back()
-    else if (what === 'two' || what === 'best') this.turn(what)
+    else if (what === 'two' || what === 'best' || what === 'badges') this.turn(what)
+    else if (what === 'join') void host.account.join('badges')
     else if (what === 'film') { if (!elsewhere()) this.turn('film') }
     else if (what === 'leave') host.leave()
     else if (what === 'pair') host.pair()
@@ -146,7 +154,7 @@ export class Menu {
 
   private turn(view: typeof this.view, on?: string): void {
     this.view = view
-    this.el.innerHTML = `<div class="sign ${view}">${view === 'list' ? this.list() : `${view === 'two' ? this.two() : view === 'best' ? this.best() : `<h2>${t('The film')}</h2>${filmHtml(t('The film'))}`}<button data-do="back">${t('Back')}</button>`}</div>`
+    this.el.innerHTML = `<div class="sign ${view}">${view === 'list' ? this.list() : `${view === 'two' ? this.two() : view === 'best' ? this.best() : view === 'badges' ? this.badges() : `<h2>${t('The film')}</h2>${filmHtml(t('The film'))}`}<button data-do="back">${t('Back')}</button>`}</div>`
     this.levels()
     this.mark(this.rows.find(r => r.dataset['do'] === on) ?? this.rows[0]!)
   }
@@ -157,6 +165,7 @@ export class Menu {
       <div><button data-do="close">${t(playing ? 'Continue' : 'Back')}${arrow(0)}</button>
       <button data-do="two">${t('Two players')}<span class="pairs"><i></i><i></i></span></button>
       <button data-do="best">${t('Scoreboard')}${arrow(90)}</button>
+      ${this.host.event ? '' : `<button data-do="badges">${t('Badges')}<span class="count">${count()}</span></button>`}
       ${hasFilm() && !this.host.event ? `<button data-do="film">${t('The film')}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2 18 10 5 18Z"/></svg></button>` : ''}
       <button data-do="lang">${t('Language')}<span>${(Object.keys(LANGS) as Lang[]).map(l => `<b class="${l === lang() ? 'now' : ''}">${LANGS[l]}</b>`).join('')}</span></button></div>
       <div>${LEVELS.map(([k, w]) => `<label>${t(w)}<input type="range" min="0" max="10" step="1" data-do="${k}"></label>`).join('')}
@@ -179,8 +188,15 @@ export class Menu {
   }
 
   private best(): string {
-    const rows = (l: board.Run[]) => l.length ? `<ol>${l.map((r, i) => `<li><span>${i + 1}</span><img alt="" src="${this.host.face(r.lead)}"><b>${board.who(r)}</b><em>${num(r.score)}</em></li>`).join('')}</ol>` : `<p>${t('The road is empty. Be the first.')}</p>`
+    const { account: a, event, face } = this.host, all = event ? null : a.world, today = event ? null : a.today, rows = (l: board.Line[]) => board.rowsHtml(l, face, 8, a.me)
     return `<h2>${t('Scoreboard')}</h2>
-      <div class="lists"><div><h3>${t('Best trips')}</h3>${rows(board.top())}</div><div><h3>${t('Today\'s road')}, ${spot(board.daily().place).place}</h3>${rows(board.topToday())}</div></div>`
+      <div class="lists"><div><h3>${t(all ? 'How far everybody got' : 'Best trips')}</h3>${rows(all ?? board.top())}</div><div><h3>${t('Today\'s road')}, ${spot(board.daily().place).place}</h3>${rows(today ?? board.topToday())}</div></div>`
+  }
+
+  /** What adds up from one trip to the next, and where it is kept. */
+  private badges(): string {
+    const { account: a } = this.host
+    return `<h2>${t('Badges')} <small>${count()}</small></h2>${badgesHtml()}
+      ${a.known ? `<p class="also">${a.name ? t('Kept in your account, {name}', { name: a.name }) : t('Kept in your account')}</p>` : a.open ? `<button data-do="join" class="exit">${t('Sign in to keep your badges')}</button>` : `<p class="also">${t('On this browser')}</p>`}`
   }
 }
