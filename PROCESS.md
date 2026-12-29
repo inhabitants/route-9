@@ -325,3 +325,15 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Checked** with the bots, with a script for the scoreboard's rules, on Patch's own test server with a test account, and as a guest who finishes, signs in and finishes again, on five screen sizes.
 
 **Not known yet:** how it feels to reach the end with your own hands. The third stop was played by the game's own pilot. The scoreboard starts empty.
+
+## 29 December 2026: Aria gets a body of her own
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **What the person directing said after seeing her up close:** she is not clean, and the original is not clean either. It has to be made again.
+- **They were right about the original:** the body the studio had was made for something else, with ink lines painted on the skin, a mouth that was two smudges and socks for shoes. No script was going to fix that.
+- **Now** she has a new picture, a new model made from it in Tripo like everybody else's, and boots. Five fingers on each hand, a face, tattoos you can make out.
+- **What went wrong on the way:** the picture that comes with a model gave her face about as much room as the sole of a shoe, in several pieces. The light mesh is now laid out again and painted from the full one: her face takes the largest piece, and the rest of the body gets the same amount of paint everywhere. Before, a tenth of it got less than a fifth of the usual.
+- **Two repairs by hand,** written into the script: hair that had been painted on the skin of her cheeks, and one eye that came out with a blue ring. That eye is now the other one in a mirror.
+- **What she costs:** 9,000 triangles where the others have about 7,400, and about 125 KB more to download.
+
+**Not known yet:** what the person directing thinks of her.

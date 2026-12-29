@@ -1,6 +1,6 @@
 # Everything the page needs to know about the models, in one small file: quantised meshes, gzipped, then WebP textures.
 # python pack.py <folder written by rig.py> <ground textures> <src/pack> [names]
-# With names, only those are added, after everything already in <src/pack>: nobody else's bytes move.
+# With names, only those are added, or changed if they were the last to come in: nobody else's bytes move.
 import sys, os, json, gzip, io, numpy as np
 from PIL import Image, ImageDraw
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -23,8 +23,12 @@ def spread(im, uv, idx):
 mesh, tex, head, pics = io.BytesIO(), io.BytesIO(), {}, {}
 if ADD:
     had = json.load(open(os.path.join(OUT, 'index.json'))); head, pics = had['mesh'], had['tex']
-    if set(ADD) & set(head): sys.exit(f'already packed: {set(ADD) & set(head)}. Pack everything again instead.')
     mesh.write(gzip.decompress(open(os.path.join(OUT, 'models.bin'), 'rb').read())); tex.write(open(os.path.join(OUT, 'textures.bin'), 'rb').read())
+    again = [n for n in ADD if n in head]
+    if again:  # a new body for somebody who is already in: only whoever came last can be taken out
+        m, t = min(head.pop(n)['p'] for n in again), min(pics.pop(n)[0] for n in again)
+        if any(h[k] > m for h in head.values() for k in 'pquibw' if k in h) or any(p[0] > t for p in pics.values()): sys.exit(f'somebody comes after {again}. Pack everything again instead.')
+        mesh.truncate(m); mesh.seek(m); tex.truncate(t); tex.seek(t)
 def put(b):
     while mesh.tell() % 4: mesh.write(b'\0')
     at = mesh.tell(); mesh.write(b); return at
@@ -50,7 +54,7 @@ for name, c in {**BODY, **THING}.items():
         L = lambda p: ((x0 + (p[0] - x0) * far) if p[0] > x0 else p[0], p[1], p[2])
         mid = lambda k: [0, round(c[k][0] * m, 4), round(c[k][1] * m, 4)]
         h['j'] = [mid('hip'), mid('chest'), mid('neck')] + [q for s in (1, -1) for q in (J(L(c['sh']), s), J(L(c['el']), s), J(L(c['wr']), s))] + [q for s in (1, -1) for q in (J(c['leg'], s), J(c['knee'], s), J(c['ank'], s))]
-    im = Image.open(os.path.join(RAW, name + '.png')).convert('RGB'); s = c['tex']; im = im.resize((1024, 1024), Image.LANCZOS) if im.width > 1024 else im
+    im = Image.open(os.path.join(RAW, name + '.png')).convert('RGB'); s = c['tex']; big = max(1024, s); im = im.resize((big, big), Image.LANCZOS) if im.width > big else im
     size = picture(name, spread(im, uv, idx).resize((s, s), Image.LANCZOS), 82)
     head[name] = h; print(f'{name:10} {n:5} verts {len(idx)//3:5} tris  tex {size//1024} KB')
 for k, f in () if ADD else (('soil', 'soil1'), ('meadow', 'meadow'), ('asphalt', 'asphalt'), ('shore', 'shore'), ('turf', 'turf'), ('snow', 'snow')): print(k, picture('ground-' + k, Image.open(os.path.join(TEX, f + '.png')).convert('RGB'), 80) // 1024, 'KB')

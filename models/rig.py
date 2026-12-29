@@ -7,9 +7,9 @@ from joints import BODY, THING
 a = sys.argv[sys.argv.index('--') + 1:]; SRC, OUT, ONLY = a[0], a[1], a[2:]
 V = lambda p: Vector((p[0], -p[2], p[1]))  # glTF to Blender
 
-def load(name):
+def load(name, glb=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, f'r9-{name}.glb'))
+    bpy.ops.import_scene.gltf(filepath=os.path.join(SRC, f'r9-{glb or name}.glb'))
     obs = [o for o in bpy.context.scene.objects if o.type == 'MESH']
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs: o.select_set(True)
@@ -23,11 +23,127 @@ def load(name):
     bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4); bm.to_mesh(o.data); bm.free()
     return o
 
-def thin(o, tris):
+def thin(o, tris, face=None):
     n = len(o.data.polygons)
-    if n > tris:
+    if face and n > 10 * tris:  # eyes and a mouth are worth more triangles than a shirt: everything above this height, in front of this depth
+        thin(o, 10 * tris); n = len(o.data.polygons)
+        g = o.vertex_groups.new(name='rest'); ahead = [v.index for v in o.data.vertices if v.co.z > face[0] and -v.co.y > face[1]]; g.add(range(len(o.data.vertices)), 1, 'REPLACE'); g.add(ahead, .5, 'REPLACE')
+        m = o.modifiers.new('d', 'DECIMATE'); m.ratio = tris / n; m.use_collapse_triangulate = True; m.vertex_group = 'rest'; m.vertex_group_factor = face[2]
+        bpy.ops.object.modifier_apply(modifier='d'); o.vertex_groups.clear()
+        k = sum(1 for f in o.data.polygons if f.center.z > face[0] and -f.center.y > face[1]); print('  face', k, 'of', len(o.data.polygons))
+    elif n > tris:
         m = o.modifiers.new('d', 'DECIMATE'); m.ratio = tris / n; m.use_collapse_triangulate = True
         bpy.ops.object.modifier_apply(modifier='d')
+
+def raster(tris, vals, out, seen):
+    """Fills `out` with whatever each corner holds, triangle by triangle."""
+    for q, v in zip(tris, vals):
+        (x0, y0), (x1, y1) = np.maximum(np.floor(q.min(0)), 0).astype(int), np.ceil(q.max(0)).astype(int); X, Y = np.meshgrid(np.arange(x0, min(x1 + 1, out.shape[1])), np.arange(y0, min(y1 + 1, out.shape[0])))
+        a, b, c = q; d, e = b - a, c - a; D = d[0] * e[1] - d[1] * e[0]
+        if abs(D) < 1e-9 or not X.size: continue
+        s = ((X - a[0]) * e[1] - (Y - a[1]) * e[0]) / D; t = (d[0] * (Y - a[1]) - d[1] * (X - a[0])) / D; k = (s >= -.01) & (t >= -.01) & (s + t <= 1.01); s, t = s[k][:, None], t[k][:, None]
+        out[Y[k], X[k]] = v[0] * (1 - s - t) + v[1] * s + v[2] * t; seen[Y[k], X[k]] = True
+
+def mend(me, new, face, room):
+    """Hair that was painted on the skin under it goes, and the eye that came out wrong becomes the other one in a mirror."""
+    S = new.size[0]; px = np.zeros(S * S * 4, 'f4'); new.pixels.foreach_get(px); px = px.reshape(S, S, 4)
+    uv = np.zeros(len(me.loops) * 2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 3, 2)[face]
+    co = np.array([[(me.vertices[i].co.x, me.vertices[i].co.z) for i in me.polygons[f].vertices] for f in face])
+    at, on = np.zeros((S, S, 2)), np.zeros((S, S), bool); raster(uv * S - .5, co, at, on); x, h = at[..., 0], at[..., 1]
+    bad = on & (px[..., 1] < .42 * px[..., 0]) & (h < room['hairline'])
+    for cx, cy, rx, ry in room['rub']: bad |= on & (((x - cx) / rx) ** 2 + ((h - cy) / ry) ** 2 < 1)
+    for _ in range(4): bad[1:-1, 1:-1] |= bad[:-2, 1:-1] | bad[2:, 1:-1] | bad[1:-1, :-2] | bad[1:-1, 2:]
+    bad &= on; Y, X = np.nonzero(bad); px[bad, :3] = np.median(px[on & ~bad][:, :3], 0)
+    near = [(Y + a, X + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))]; w = np.stack([on[n] for n in near])[..., None]
+    for _ in range(1500): px[Y, X, :3] = (np.stack([px[n][:, :3] for n in near]) * w).sum(0) / np.maximum(w.sum(0), 1)
+    K, lo = 20000, co.reshape(-1, 2).min(0); size = ((co.reshape(-1, 2).max(0) - lo) * K).astype(int) + 2; back, seen = np.zeros((size[1], size[0], 2)), np.zeros((size[1], size[0]), bool); raster((co - lo) * K, uv, back, seen)
+    cx, cy, rx, ry = room['eye']; w = np.clip((1 - np.sqrt(((x - cx) / rx) ** 2 + ((h - cy) / ry) ** 2)) / .25, 0, 1) * on; Y, X = np.nonzero(w > 0)
+    c, r = np.clip((2 * room['mid'] - x[Y, X] - lo[0]) * K, 0, size[0] - 1).astype(int), np.clip((h[Y, X] - lo[1]) * K, 0, size[1] - 1).astype(int); ok = seen[r, c]; Y, X = Y[ok], X[ok]; p = back[r[ok], c[ok]] * S - .5
+    i = np.floor(p).astype(int); f = (p - i).astype('f4'); fx, fy = f[:, :1], f[:, 1:]; src = px[..., :3].copy(); g = lambda a, b: src[np.clip(i[:, 1] + a, 0, S - 1), np.clip(i[:, 0] + b, 0, S - 1)]
+    k = w[Y, X][:, None]; k = k * k * (3 - 2 * k); px[Y, X, :3] = src[Y, X] * (1 - k) + k * ((g(0, 0) * (1 - fx) + g(0, 1) * fx) * (1 - fy) + (g(1, 0) * (1 - fx) + g(1, 1) * fx) * fy)
+    new.pixels.foreach_set(px.reshape(-1)); print('  mended', int(bad.sum()), 'texels of hair on skin,', len(Y), 'of the eye')
+
+def repaint(o, full, room, name):
+    """The picture that comes with a body gives a face as much room as the sole of a shoe, in pieces. This lays the light mesh out again,
+    the skin of the face in one piece and `room` times as large as the rest, and paints it from the full one."""
+    me = o.data; im = next(n.image for n in full.data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE'); s = im.copy(); s.scale(1024, 1024)
+    px = np.zeros(1024 * 1024 * 4, 'f4'); s.pixels.foreach_get(px); px = px.reshape(1024, 1024, 4)
+    uv = np.zeros(len(me.loops) * 2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+    y0, z0 = room['at']; skin = set()
+    for f in me.polygons:
+        q = f.center
+        if q.z < y0 or -q.y < z0 or abs(q.x) > room['wide'] or -f.normal.y < .05: continue
+        u = uv[list(f.loop_indices)]; c = np.mean([px[int(v[1] * 1023) % 1024, int(v[0] * 1023) % 1024, :3] for v in [*u, u.mean(0)]], 0)
+        if c[1] > .42 * c[0]: skin.add(f.index)  # red hair is much less green than any skin, brow or eye
+    edge = {}
+    for f in me.polygons:
+        for k in f.edge_keys: edge.setdefault(k, []).append(f.index)
+    near = lambda i: {j for k in me.polygons[i].edge_keys for j in edge[k] if j != i}
+    parts, left = [], set(skin)
+    while left:
+        part, todo = set(), [left.pop()]
+        while todo: i = todo.pop(); part.add(i); more = near(i) & left; left -= more; todo += more
+        parts.append(part)
+    skin = max(parts, key=len); print('  face in one piece:', len(skin), 'triangles')
+    while me.uv_layers: me.uv_layers.remove(me.uv_layers[0])
+    me.uv_layers.new(name='uv')
+    # Everything else falls into pieces by where it looks: six ways, smoothed until they are few and large.
+    P6 = np.array([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)], 'f4'); n = len(me.polygons)
+    nor = np.zeros(n * 3, 'f4'); me.polygons.foreach_get('normal', nor); ar = np.zeros(n, 'f4'); me.polygons.foreach_get('area', ar)
+    fit = np.clip(nor.reshape(-1, 3) @ P6.T, 0, 1) ** 2; around = [list(near(i)) for i in range(n)]; vote = fit * ar[:, None]
+    to = np.repeat(np.arange(n), [len(a) for a in around]); fro = np.array([j for a in around for j in a]); many = np.maximum(np.bincount(to, minlength=n), 1)[:, None]
+    for _ in range(40): vote = .5 * fit * ar[:, None] + .5 * np.stack([np.bincount(to, vote[fro, c], n) for c in range(6)], 1) / many
+    way = vote.argmax(1); way[list(skin)] = 9
+    def pieces():
+        no, k = np.full(n, -1), 0
+        for i in range(n):
+            if no[i] >= 0: continue
+            todo = [i]; no[i] = k
+            while todo:
+                for j in around[todo.pop()]:
+                    if no[j] < 0 and way[j] == way[i]: no[j] = k; todo.append(j)
+            k += 1
+        return no, k
+    for _ in range(6):  # crumbs join whoever they touch most
+        no, k = pieces(); count = np.bincount(no, minlength=k)
+        for p in np.argsort(count):
+            if count[p] >= 14: break
+            mine = np.flatnonzero(no == p); ways = [way[j] for i in mine for j in around[i] if no[j] != p and way[j] != 9]
+            if ways: way[mine] = np.bincount(ways).argmax()
+    no, k = pieces(); print('  the rest in', k - 1, 'pieces')
+    def edit(which, op):
+        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+        me.vertices.foreach_set('select', [False] * len(me.vertices)); me.edges.foreach_set('select', [False] * len(me.edges)); me.polygons.foreach_set('select', [which is None or (f.index in skin) == which for f in me.polygons])
+        bpy.context.scene.tool_settings.mesh_select_mode = (False, False, True); bpy.ops.object.mode_set(mode='EDIT'); op(); bpy.ops.object.mode_set(mode='OBJECT')
+    vi = np.zeros(len(me.loops), 'i4'); me.loops.foreach_get('vertex_index', vi); vi = vi.reshape(-1, 3).tolist()
+    def unwrap(no):
+        """Opens the pieces, each as large as it is on the body. Returns the picture, who is joined on it, and how squeezed every triangle came out."""
+        seam = {e for e, fs in edge.items() if len({no[i] for i in fs}) > 1}
+        for e in me.edges: e.use_seam = e.key in seam
+        edit(None, lambda: bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=.003))
+        uv = np.zeros(len(me.loops) * 2, 'f4'); me.uv_layers[0].data.foreach_get('uv', uv); uv = uv.reshape(-1, 3, 2); q = np.round(uv, 5).tolist(); up = list(range(n))
+        def root(i):
+            while up[i] != i: up[i] = up[up[i]]; i = up[i]
+            return i
+        for (u, v), fs in edge.items():
+            for j in fs[1:]:
+                if all(q[fs[0]][vi[fs[0]].index(w)] == q[j][vi[j].index(w)] for w in (u, v)): up[root(j)] = root(fs[0])
+        no = np.unique([root(i) for i in range(n)], return_inverse=True)[1]; a, b = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]; flat = abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]) / 2
+        grow = np.sqrt(np.bincount(no, ar) / np.maximum(np.bincount(no, flat), 1e-12)); return uv * grow[no][:, None, None], no, np.sqrt(flat / np.maximum(ar, 1e-12)) * grow[no]
+    for turn in range(5):  # whatever came out squeezed is cut loose and opened on its own
+        uv, no, thick = unwrap(pieces()[0]); tight = (thick < .6) & (way != 9); print('  opened in', no.max() + 1, 'pieces, squeezed', round(100 * ar[tight].sum() / ar.sum(), 1), '%')
+        if turn == 4 or ar[tight].sum() < .01 * ar.sum(): break
+        for _ in range(2): tight |= np.bincount(to, tight[fro], n) >= 2
+        way[tight & (way != 9)] += 10 * (turn + 1)
+    face_no = np.bincount(no[list(skin)]).argmax(); uv[no == face_no] *= room['times']; uv += no[:, None, None] * 3  # and the face larger
+    me.uv_layers[0].data.foreach_set('uv', uv.reshape(-1)); edit(None, lambda: bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='ADD', margin=.003, shape_method='CONCAVE'))
+    new = bpy.data.images.new('new', 2048, 2048); mat = bpy.data.materials.new('new'); mat.use_nodes = True; t = mat.node_tree.nodes.new('ShaderNodeTexImage'); t.image = new; mat.node_tree.nodes.active = t
+    me.materials.clear(); me.materials.append(mat); me.polygons.foreach_set('material_index', [0] * len(me.polygons))
+    for f in me.polygons: f.use_smooth = True
+    g = bpy.context.scene; g.render.engine = 'CYCLES'; g.cycles.samples = 4; bpy.ops.object.select_all(action='DESELECT'); full.select_set(True); o.select_set(True); bpy.context.view_layer.objects.active = o
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_selected_to_active=True, cage_extrusion=.006, max_ray_distance=.02, margin=12)
+    mend(me, new, np.flatnonzero(no == face_no), room)
+    new.filepath_raw = os.path.join(OUT, name + '.png'); new.file_format = 'PNG'; new.save(); bpy.data.objects.remove(full)
 
 def weights(o, c):
     """Heat from the bones through a closed copy of the body, carried back to the real mesh."""
@@ -118,7 +234,11 @@ def dump(o, name, c, W=None, P=None):
 if __name__ == '__main__':
     for name, c in BODY.items():
         if ONLY and name not in ONLY: continue
-        o = load(name); thin(o, c['tris']); W = weights(o, c)
+        o = load(name, c.get('glb')); full = None
+        if 'room' in c: full = o.copy(); full.data = o.data.copy(); bpy.context.collection.objects.link(full)
+        thin(o, c['tris'], c.get('face'))
+        if full: repaint(o, full, c['room'], name)
+        W = weights(o, c)
         P = np.array([(v.co.x, v.co.z, -v.co.y) for v in o.data.vertices]); W = rules(P, W, c)
         if c['curl']: P = fist(P, c)
         if c.get('stretch'):  # arms that reach the ground
