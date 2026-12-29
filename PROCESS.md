@@ -307,7 +307,7 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Every needle looks for somebody who is still walking**, so one throw can hold three. They hold for 1.4 seconds, and she reaches 7.4 metres instead of 6.4. Somebody is held 46% of the time now, two or more 15%.
 - **Checked** with the bots: 79, 100 and 96 in a hundred reach the bus (clumsy, average, good), against 83, 100 and 95 before. Within chance.
 
-**Not known yet:** whether a person feels it now.
+**Asked the same night,** after playing it again, whether you can feel her holding them now: yes.
 
 ## 29 December 2026: the road has an end
 
