@@ -28,6 +28,10 @@ import { Storm } from './storm'
 import { gun, joins, loses, num, perk, placeLine, spot, t, type Word } from './words'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+// Only when there is something new to say: the same word written again makes the browser lay out the whole page again.
+const write = (el: Element, text: string) => { if (el.textContent !== text) el.textContent = text }
+const wear = (el: Element, cls: string) => { if (el.className !== cls) el.className = cls }
+const hide = (el: HTMLElement, on: boolean) => { if (el.hidden !== on) el.hidden = on }
 const COUNT = ['Nobody made the bus', 'You made the bus', 'Two made the bus', 'Three made the bus', 'Four made the bus', 'All five made the bus'] as const satisfies readonly Word[]
 const STEP = 1 / 60
 /** Seconds the end of a stop waits for someone before the attract screen comes back. */
@@ -421,13 +425,18 @@ async function play(first: Place): Promise<void> {
 
   const squad = $('squad')
   const slot = Array.from({ length: RULES.teamMax }, () => { const d = document.createElement('div'); d.innerHTML = '<span></span>' + '<i></i>'.repeat(5); squad.append(d); return d })
+  /** What each slot looks like now. */
+  const seen: string[] = []
   function slots(): void {
     const more = sim.inside.length + sim.ahead.length
-    $('inside').textContent = more ? t('{n} more on the bus', { n: more }) : ''
+    write($('inside'), more ? t('{n} more on the bus', { n: more }) : '')
     slot.forEach((d, i) => {
       const p = sim.team[i], seat = !p ? -1 : sim.duo ? sim.seats.indexOf(p) : i ? -1 : 0
+      const cls = p ? `slot${['', ' lead', ' two'][seat + 1]}${p.state === 'aboard' ? ' aboard' : ''}${!sim.climb && p.safe > 0.85 && p.hp < sim.life ? ' hit' : ''}` : 'slot none', all = `${cls} ${p?.cls} ${p?.hp} ${sim.life}`
+      if (seen[i] === all) return
+      seen[i] = all
       d.style.setProperty('--n', `${sim.life}`)
-      d.className = p ? `slot${['', ' lead', ' two'][seat + 1]}${p.state === 'aboard' ? ' aboard' : ''}${!sim.climb && p.safe > 0.85 && p.hp < sim.life ? ' hit' : ''}` : 'slot none'
+      d.className = cls
       d.querySelector('span')!.textContent = p ? CAST[p.cls].name : '\u00a0'
       d.querySelectorAll('i').forEach((q, h) => { q.className = p && h < p.hp ? '' : 'off'; q.hidden = h >= sim.life })
     })
@@ -442,13 +451,13 @@ async function play(first: Place): Promise<void> {
   function point(d: HTMLElement, x: number, z: number, text: string): void {
     const s = stage.toScreen(x, 1, z), W = innerWidth, H = innerHeight, m = 54, bottom = H - 120
     const off = s.x < m || s.x > W - m || s.y < 80 || s.y > bottom
-    d.hidden = !off || demo || !!endAt
-    if (!off) return
+    hide(d, !off || demo || !!endAt)
+    if (d.hidden) return
     const cx = W / 2, cy = H / 2, dx = s.x - cx, dy = s.y - cy
     const k = Math.min((W / 2 - m) / Math.max(1, Math.abs(dx)), (dy < 0 ? cy - 80 : bottom - cy) / Math.max(1, Math.abs(dy)))
     const px = cx + dx * k, py = cy + dy * k
     d.querySelector('svg')!.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`
-    d.querySelector('span')!.textContent = text
+    write(d.querySelector('span')!, text)
     d.style.flexDirection = px > cx ? 'row-reverse' : 'row'
     d.style.transform = `translate(${px}px,${py}px) translate(${px > cx ? '-100%' : '0'},-50%)`
   }
@@ -733,7 +742,7 @@ async function play(first: Place): Promise<void> {
       if (c.t < 0.8) c.body.pose(dt, { speed: 0, fall: Math.min(1, c.t * 2.2), side: c.side })
       if (c.t > 14) c.body.root.position.y = -(c.t - 14) * 0.35
     }
-    while (corpses.length > 22 || (corpses[0] && corpses[0].t > 16)) corpses.shift()!.body.dispose()
+    while (corpses.length > stage.look.fallen || (corpses[0] && corpses[0].t > 16)) corpses.shift()!.body.dispose()
 
     let nc = 0, nm = 0
     for (const it of sim.items) {
@@ -742,11 +751,12 @@ async function play(first: Place): Promise<void> {
       if (it.kind === 'cell') { if (nc < 160) cells.setMatrixAt(nc++, M4) } else if (nm < 16) meds.setMatrixAt(nm++, M4)
     }
     cells.count = nc; meds.count = nm
+    cells.visible = nc > 0; meds.visible = nm > 0
     cells.instanceMatrix.needsUpdate = meds.instanceMatrix.needsUpdate = true
 
     const L = heart(), lead = drivers(), rest = sim.team.filter(p => !lead.includes(p)), flat = sim.team.length > 0 && !sim.ride && !sim.climb
     rings.forEach((ring, i) => { const p = sim.duo ? sim.seats[i] : i ? null : sim.leader; ring.visible = flat && !!p; if (p) ring.position.set(p.x, 0.04, p.z) })
-    discs.visible = flat
+    discs.visible = flat && rest.length > 0
     discs.count = rest.length
     rest.forEach((p, i) => { discs.setMatrixAt(i, M4.makeTranslation(p.x, 0.035, p.z)); discs.setColorAt(i, tint[sim.duo ? sim.groupOf(p) : 0]) })
     discs.instanceMatrix.needsUpdate = discs.instanceColor!.needsUpdate = true
@@ -761,7 +771,7 @@ async function play(first: Place): Promise<void> {
 
     const lost = sim.lost[0]
     flareLight.intensity = lost ? 4.5 + Math.sin(clock * 23) * 1.2 : 0
-    if (lost) { flareLight.position.set(lost.x + 0.4, 0.7, lost.z + 0.3); if (Math.random() < dt * 26) fx.flare(lost.x, lost.z); point(lostMark, lost.x, lost.z, `${Math.round(Math.hypot(lost.x - L.x, lost.z - L.z))} m`) } else lostMark.hidden = true
+    if (lost) { flareLight.position.set(lost.x + 0.4, 0.7, lost.z + 0.3); if (Math.random() < dt * 26) fx.flare(lost.x, lost.z); point(lostMark, lost.x, lost.z, `${Math.round(Math.hypot(lost.x - L.x, lost.z - L.z))} m`) } else hide(lostMark, true)
 
     const s = sim.supply
     crate.visible = !!s
@@ -772,7 +782,7 @@ async function play(first: Place): Promise<void> {
       if (k >= 1 && landed !== s) { landed = s; fx.ring(s.x, s.z, 0xffa23f, 3); for (let i = 0; i < 10; i++) fx.dust(s.x + Math.random() - 0.5, s.z + Math.random() - 0.5); stage.shake = Math.max(stage.shake, 0.35) }
       if (k >= 1 && Math.random() < dt * 24) fx.flare(s.x, s.z, 0xff8a1f, 0xffc27a)
       point(crateMark, s.x, s.z, `${Math.round(Math.hypot(s.x - L.x, s.z - L.z))} m`)
-    } else crateMark.hidden = true
+    } else hide(crateMark, true)
 
     const b = sim.bus
     busMesh.visible = !!b
@@ -789,30 +799,29 @@ async function play(first: Place): Promise<void> {
       if (sim.ride && Math.random() < dt * 40) fx.dust(b.x - b.dir * 4.6, b.z + (Math.random() - 0.5) * 2)
       busLight.position.set(b.x - b.dir * -5.6, 1.4, b.z)
       if (b.state === 'coming' || b.state === 'waiting') point(busMark, b.x, b.z, t('Bus'))
-      else busMark.hidden = true
-    } else busMark.hidden = true
+      else hide(busMark, true)
+    } else hide(busMark, true)
 
     campMesh.visible = !!sim.camp
     if (sim.camp) {
       campMesh.position.set(sim.camp.x, 0, sim.camp.z)
       const s = stage.toScreen(sim.camp.x, 3.4, sim.camp.z)
-      campMark.hidden = !!endAt || sim.rested === true || s.x < 0 || s.x > innerWidth || s.y < 60
+      hide(campMark, !!endAt || sim.rested === true || s.x < 0 || s.x > innerWidth || s.y < 60)
       campMark.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%)`
-    } else campMark.hidden = true
+    } else hide(campMark, true)
     // The name over the head of whoever wears it, or an arrow to where they are.
     const n = sim.zeds.find(z => z.named === 'up')
-    tag.hidden = tagMark.hidden = !n || !!endAt || demo
-    if (n && !endAt && !demo) {
+    if (!n || endAt || demo) { hide(tag, true); hide(tagMark, true) } else {
       const s = stage.toScreen(n.x, 2.35, n.z), on = s.x > 30 && s.x < innerWidth - 30 && s.y > 60 && s.y < innerHeight - 110
-      tag.hidden = !on
+      hide(tag, !on)
       tag.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-100%)`
-      if (on) tagMark.hidden = true; else point(tagMark, n.x, n.z, last?.name ?? '')
-      campMark.hidden = true
+      if (on) hide(tagMark, true); else point(tagMark, n.x, n.z, last?.name ?? '')
+      hide(campMark, true)
     }
     if (!sim.duo || hands.sits(0) && hands.sits(1)) hinting = false
     hints.forEach((d, i) => {
       const p = sim.seats[i]
-      d.hidden = !hinting || !p || hands.sits(i)
+      hide(d, !hinting || !p || hands.sits(i))
       if (!p || d.hidden) return
       const s = stage.toScreen(p.x, 0, p.z), foot = (s.y - stage.toScreen(p.x, 1, p.z).y) * 0.75
       d.classList.toggle('pads', hands.padded)
@@ -837,9 +846,10 @@ async function play(first: Place): Promise<void> {
     paidT = 1.6
   }
 
+  let power = -1
   function hud(dt: number): void {
     if (demo) return
-    $('score').textContent = num(sim.score)
+    write($('score'), num(sim.score))
     if (beat && sim.score > beat && !endAt) { beat = 0; say(t(daily ? 'Today\'s road' : 'On this board'), t('Nobody has scored more'), 2.4); sound.pick() }
     paidT -= dt
     const ch = sim.chain, box = $('chain')
@@ -850,19 +860,19 @@ async function play(first: Place): Promise<void> {
       const [m, w, bar] = [...box.children] as HTMLElement[]
       const label = mult > 1 ? `×${mult}` : ''
       if (m!.textContent !== label) { m!.textContent = label; m!.classList.add('up'); m!.style.animation = 'none'; void m!.offsetWidth; m!.style.animation = '' }
-      w!.textContent = t('{n} in a row', { n: ch.n })
+      write(w!, t('{n} in a row', { n: ch.n }))
       bar!.style.transform = `scaleX(${Math.max(0, Math.min(1, ch.t / (RULES.chain * (1 + (sim.taken.streak ?? 0) * 0.4))))})`
-    } else if (paidT <= 0 && box.className) box.className = ''
-    ;($('power').firstElementChild as HTMLElement).style.width = `${sim.levelProgress * 100}%`
+    } else if (paidT <= 0) wear(box, '')
+    if (power !== sim.levelProgress) { power = sim.levelProgress; ($('power').firstElementChild as HTMLElement).style.width = `${power * 100}%` }
     const b = sim.bus?.state === 'leaving' ? null : sim.bus, left = b?.state === 'waiting' ? sim.bell.leaves - sim.t : sim.bell.stop - sim.t, el = $('bus')
     el.classList.toggle('now', b?.state === 'waiting')
     if (sim.climb) noteT = 0
-    el.hidden = !!sim.ride
-    el.firstElementChild!.textContent = t(sim.climb ? 'On the bus' : b?.state === 'waiting' ? 'Bus leaves in' : sim.last ? 'Last bus' : sim.missed ? 'Next bus in' : 'Team bus in')
-    el.lastElementChild!.textContent = sim.climb ? `${sim.climb.n + sim.inside.length + sim.ahead.length}` : sim.last && b?.state !== 'waiting' ? t('gone') : `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, '0')}`
+    hide(el, !!sim.ride)
+    write(el.firstElementChild!, t(sim.climb ? 'On the bus' : b?.state === 'waiting' ? 'Bus leaves in' : sim.last ? 'Last bus' : sim.missed ? 'Next bus in' : 'Team bus in'))
+    write(el.lastElementChild!, sim.climb ? `${sim.climb.n + sim.inside.length + sim.ahead.length}` : sim.last && b?.state !== 'waiting' ? t('gone') : `${Math.floor(Math.max(0, left) / 60)}:${String(Math.floor(Math.max(0, left) % 60)).padStart(2, '0')}`)
     slots()
     noteT -= dt
-    if (noteT <= 0) $('note').className = ''
+    if (noteT <= 0) wear($('note'), '')
     if (inviteAt && clock > inviteAt && noteT <= 0) { inviteAt = 0; note(t('Somebody beside you? They can drive too'), 3) }
     if (sim.t > 7 && !sim.stop && sim.zeds.length > 1 && noteT <= 0) once('stop', 'Stand still and they fire faster', 2.6)
   }

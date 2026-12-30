@@ -31,8 +31,8 @@ function wear(to: THREE.BufferGeometry, from: THREE.BufferGeometry): void {
   to.setIndex(from.index)
 }
 /** A copy that shares every byte with the model, and gets the full body when the model does. `own` puts on what it has per point. */
-export function copy(name: ModelName, own?: Copy['own']): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry(), m = model(name)
+export function copy<T extends THREE.BufferGeometry = THREE.BufferGeometry>(name: ModelName, own?: Copy['own'], geo = new THREE.BufferGeometry() as T): T {
+  const m = model(name)
   wear(geo, m.geo)
   geo.boundingSphere = m.geo.boundingSphere
   own?.(geo, geo.getAttribute('position').count)

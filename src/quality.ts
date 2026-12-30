@@ -2,14 +2,14 @@
 // and whatever the machine has to spare goes into the picture, step by step, while people are already playing.
 import { read, write } from './keep'
 
-/** `lines`: rows of pixels. `samples`: looks at every edge. `every`: frames between two drawings of the shadows, 0 for none. `full`: the models with everything they have. */
-export interface Look { lines: number; samples: number; shadow: number; every: number; grass: number; motes: boolean; full: boolean }
+/** `lines`: rows of pixels. `samples`: looks at every edge. `every`: frames between two drawings of the shadows, 0 for none. `fallen`: how many of the dead stay on the ground. `full`: the models with everything they have. */
+export interface Look { lines: number; samples: number; shadow: number; every: number; grass: number; motes: boolean; fallen: number; full: boolean }
 export const RUNGS: readonly Look[] = [
-  { lines: 360, samples: 0, shadow: 1024, every: 0, grass: 0, motes: false, full: false },
-  { lines: 480, samples: 0, shadow: 1024, every: 3, grass: 0.15, motes: false, full: false },
-  { lines: 600, samples: 2, shadow: 1024, every: 2, grass: 0.35, motes: false, full: false },
-  { lines: 810, samples: 4, shadow: 1536, every: 1, grass: 0.65, motes: true, full: true },
-  { lines: 1080, samples: 4, shadow: 2048, every: 1, grass: 1, motes: true, full: true },
+  { lines: 360, samples: 0, shadow: 1024, every: 0, grass: 0, motes: false, fallen: 5, full: false },
+  { lines: 480, samples: 0, shadow: 1024, every: 3, grass: 0.15, motes: false, fallen: 8, full: false },
+  { lines: 600, samples: 2, shadow: 1024, every: 2, grass: 0.35, motes: false, fallen: 12, full: false },
+  { lines: 810, samples: 4, shadow: 1536, every: 1, grass: 0.65, motes: true, fallen: 22, full: true },
+  { lines: 1080, samples: 4, shadow: 2048, every: 1, grass: 1, motes: true, fallen: 22, full: true },
 ]
 /** What it is called on the menu. Under low there are two more steps, for the machines that need them. */
 export type Level = 'low' | 'medium' | 'high'

@@ -1,6 +1,7 @@
 // The light of the day and every surface it falls on. One set of uniforms, so the whole world agrees.
 import * as THREE from 'three'
 import { rng } from './map'
+import { model, type ModelName } from './models'
 import type { Place } from './places'
 
 /** Smooth noise that repeats every 256 texels. r: soft lumps, g: drifting cloud, b: fine grain. */
@@ -132,26 +133,60 @@ const MOVE: Record<'body' | 'cape' | 'heap' | 'hull' | 'snowball', string> = {
   snowball: '',
 }
 
-/** Flesh, cloth and whatever they carry. `heap` bodies have no bones: they squirm in the shader. */
-export function bodyMaterial(map: THREE.Texture, l: BodyLook, how: 'body' | 'cape' | 'heap' | 'hull' | 'snowball' = 'body'): THREE.MeshStandardMaterial {
+/** What flesh, cloth and whatever they carry look like, one by one or in the ranks. */
+const FLESH = {
+  color: /* glsl */`
+      vec3 raw=diffuseColor.rgb;
+      diffuseColor.rgb=turn(diffuseColor.rgb,uTint.x); { float L=dot(diffuseColor.rgb,vec3(.3,.59,.11)); diffuseColor.rgb=mix(vec3(L),diffuseColor.rgb,uTint.y)*uTint.z;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.74,.42)*(L*1.15+.02)+diffuseColor.rgb*.22,uRot*.8*(1.-.7*smoothstep(.38,.18,max(raw.g,raw.b)/max(raw.r,.04))*smoothstep(.05,.14,raw.r))); // red hair stays red
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(L*.6)+vec3(.13,.10,.12),uDead*.62); }`,
+  emit: /* glsl */`
+      totalEmissiveRadiance+=vec3(1.,.72,.45)*uFlash*.9;
+      totalEmissiveRadiance+=vec3(1.,.42,.06)*smoothstep(.30,.62,raw.r-raw.b*1.4)*smoothstep(.02,.2,raw.g)*uGlow*(1.-uDead);`,
+  light: /* glsl */`
+      float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.6)*smoothstep(-.25,.75,dot(normal,uSunView));
+      outgoingLight+=uSunTint*edge*.60*(1.-uDead)*(.35+diffuseColor.rgb);`,
+}
+/** One of a kind. They have no bones: they squirm in the shader. */
+export function bodyMaterial(map: THREE.Texture, l: BodyLook, how: 'heap' | 'hull' | 'snowball'): THREE.MeshStandardMaterial {
   return patch(new THREE.MeshStandardMaterial({ map, roughness: 0.82, metalness: 0 }), {
     key: how,
     uniforms: { uFlash: l.flash, uDead: l.dead, uRot: l.rot, uGlow: l.glow, uTint: l.tint, uSway: l.sway },
     vertHead: 'uniform vec4 uSway;',
     vert: MOVE[how],
     head: `uniform float uFlash,uDead,uRot,uGlow; uniform vec3 uTint;${HUE}`,
-    color: /* glsl */`
-      vec3 raw=diffuseColor.rgb;
-      diffuseColor.rgb=turn(diffuseColor.rgb,uTint.x); { float L=dot(diffuseColor.rgb,vec3(.3,.59,.11)); diffuseColor.rgb=mix(vec3(L),diffuseColor.rgb,uTint.y)*uTint.z;
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.74,.42)*(L*1.15+.02)+diffuseColor.rgb*.22,uRot*.8*(1.-.7*smoothstep(.38,.18,max(raw.g,raw.b)/max(raw.r,.04))*smoothstep(.05,.14,raw.r))); // red hair stays red
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(L*.6)+vec3(.13,.10,.12),uDead*.62); }`,
-    emit: /* glsl */`
-      totalEmissiveRadiance+=vec3(1.,.72,.45)*uFlash*.9;
-      totalEmissiveRadiance+=vec3(1.,.42,.06)*smoothstep(.30,.62,raw.r-raw.b*1.4)*smoothstep(.02,.2,raw.g)*uGlow*(1.-uDead);`,
-    light: /* glsl */`
-      float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.6)*smoothstep(-.25,.75,dot(normal,uSunView));
-      outgoingLight+=uSunTint*edge*.60*(1.-uDead)*(.35+diffuseColor.rgb);`,
+    ...FLESH,
   })
+}
+
+/** For whoever stands in the ranks: `who` is their row in the picture, and everything about them is written there (ranks.ts). */
+const FOLK = /* glsl */`
+attribute vec4 skinIndex, skinWeight; attribute float who; uniform highp sampler2D tFolk;
+vec4 folk(int i){ return texelFetch(tFolk,ivec2(i,int(who)),0); }
+mat4 lines(int i){ return transpose(mat4(folk(i),folk(i+1),folk(i+2),vec4(0.,0.,0.,1.))); }
+`
+const inRanks = (vertex: string, look = ''): string => vertex
+  .replace('#include <skinbase_vertex>', `mat4 stand=lines(33), skin=lines(int(skinIndex.x)*3)*skinWeight.x+lines(int(skinIndex.y)*3)*skinWeight.y+lines(int(skinIndex.z)*3)*skinWeight.z+lines(int(skinIndex.w)*3)*skinWeight.w;\n${look}`)
+  .replace('#include <skinnormal_vertex>', 'objectNormal=mat3(stand)*(mat3(skin)*objectNormal);')
+  .replace('#include <skinning_vertex>', 'transformed=(stand*vec4((skin*vec4(transformed,1.)).xyz,1.)).xyz;')
+type Folk = Record<'tFolk', THREE.IUniform>
+/** Flesh and cloth for everybody with this body at once. */
+export function folkMaterial(name: ModelName, uniforms: Folk): THREE.MeshStandardMaterial {
+  const how = name === 'azul' ? 'cape' : 'body', look = 'flat varying vec4 vLook; flat varying vec3 vShirt;'
+  const m = patch(new THREE.MeshStandardMaterial({ map: model(name).map, roughness: 0.82, metalness: 0 }), {
+    key: `${how} in ranks`, uniforms, vertHead: `${FOLK}${look} vec4 uSway;`, vert: MOVE[how],
+    head: `${look}\n#define uFlash vLook.x\n#define uDead vLook.y\n#define uRot vLook.z\n#define uGlow vLook.w\n#define uTint vShirt\n${HUE}`,
+    ...FLESH,
+  })
+  const was = m.onBeforeCompile
+  m.onBeforeCompile = (sh: Shader, r: THREE.WebGLRenderer) => { was(sh, r); sh.vertexShader = inRanks(sh.vertexShader, 'vLook=folk(36); vShirt=folk(37).xyz; uSway=folk(38);') }
+  return m
+}
+export function folkShadow(uniforms: Folk): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial()
+  m.onBeforeCompile = (sh: Shader) => { Object.assign(sh.uniforms, uniforms); sh.vertexShader = inRanks(sh.vertexShader.replace('#include <common>', `#include <common>\n${FOLK}`)) }
+  m.customProgramCacheKey = () => 'ranks'
+  return m
 }
 
 const SEE = /* glsl */`
@@ -262,7 +297,8 @@ export const SPAN = 44
 export const BROAD = { value: 1 }
 /** Blades and flowers that follow the camera: each one has a fixed place in the world and steps in as you come near. */
 export function grassMaterial(flower: boolean): THREE.MeshLambertMaterial {
-  const m = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true }), {
+  // Both sides in one go. Otherwise every blade is drawn twice, and nobody could tell.
+  const m = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true, forceSinglePass: true }), {
     key: flower ? 'flower' : 'grass',
     uniforms: { uEye: { value: new THREE.Vector2() }, uSpan: { value: SPAN }, uBroad: BROAD },
     vertHead: /* glsl */`uniform sampler2D tNoise; uniform vec2 uEye; uniform float uSpan,uBroad,uTime,uPlace; uniform vec4 uWho[${WHO}]; attribute vec4 spot; varying vec3 vInk; varying float vTip;
@@ -290,13 +326,16 @@ export function grassMaterial(flower: boolean): THREE.MeshLambertMaterial {
   const was = m.onBeforeCompile
   m.onBeforeCompile = (sh: Shader, r: THREE.WebGLRenderer) => {
     was(sh, r)
-    // A blade is lit like the ground it stands on, whichever way it faces.
+    // A blade is lit like the ground it stands on, and darker from behind.
     sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal=vec3(0.,1.,0.);')
-    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection=gl_FrontFacing?1.:-1.; vec3 normal=normalize(vNormal)*faceDirection; vec3 nonPerturbedNormal=normal;')
     m.userData['u'] = sh.uniforms
   }
   return m
 }
+
+/** What throws the shadows of whatever comes in numbers. Sharing it with the rest made the renderer look for the right shader again at every single thing. */
+export const SHADOW = new THREE.MeshDepthMaterial()
 
 /** Blood on the ground: every patch has its own ragged edge. */
 export function stainMaterial(): THREE.MeshLambertMaterial {

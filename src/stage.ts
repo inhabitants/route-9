@@ -8,6 +8,7 @@ import { type Place, PLACES } from './places'
 import { model, type ModelName, texture } from './models'
 import { chunkGeometry, type Eye, Scenery } from './props'
 import { type Look, RUNGS } from './quality'
+import { Ranks } from './ranks'
 
 const AZ = 0.52, EL = 0.70 // an uneven, three-quarter view: 30 degrees one way, 60 the other
 const LENS = 24 // a long lens: nearly a map, but near things still pass faster than far ones
@@ -38,6 +39,7 @@ export function skyAt(t: number, sun: THREE.DirectionalLight, hemi: THREE.Hemisp
 
 export class Stage {
   readonly scene = new THREE.Scene()
+  private ranks = new Ranks(this.scene)
   readonly renderer: THREE.WebGLRenderer
   readonly camera = new THREE.PerspectiveCamera(LENS, 1, 4, 220)
   readonly eye = new THREE.Vector3()
@@ -117,6 +119,7 @@ export class Stage {
 
   /** Let the graphics card read every shader on its own time. Left to the first frame, they hold the page for seconds. */
   async study(): Promise<void> {
+    this.ranks.gather() // so that they are there to be read
     this.renderer.setRenderTarget(this.glass.scenery) // the shaders differ by where they draw
     const done = this.renderer.compileAsync(this.scene, this.camera)
     this.renderer.setRenderTarget(null)
@@ -225,18 +228,24 @@ export class Stage {
 
   private world(): void {
     const cx = chunkOf(this.eye.x), cz = chunkOf(this.eye.z), R = 2
-    let news = false
+    const missing: [number, number][] = []
+    let now = false
     const seen = new Set<string>()
     for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
       const key = `${cx + i},${cz + j}`
       seen.add(key)
       if (this.chunks.has(key)) continue
-      news = true
-      const c = chunkAt(cx + i, cz + j), g = chunkGeometry(c), mesh = g ? new THREE.Mesh(g, this.chunkMat) : null
-      if (mesh) { mesh.castShadow = mesh.receiveShadow = true; this.scene.add(mesh) }
-      this.chunks.set(key, { c, mesh })
+      missing.push([cx + i, cz + j])
+      if (Math.abs(i) < R && Math.abs(j) < R) now = true
     }
-    if (!news) return
+    if (!missing.length) return
+    // The outer ring is far out of the picture: one square per frame is soon enough, and nobody feels it.
+    for (const [x, z] of now ? missing : missing.slice(0, 1)) {
+      const c = chunkAt(x, z), g = chunkGeometry(c), mesh = g ? new THREE.Mesh(g, this.chunkMat) : null
+      if (mesh) { mesh.castShadow = mesh.receiveShadow = true; this.scene.add(mesh) }
+      this.chunks.set(`${x},${z}`, { c, mesh })
+    }
+    if (!now && missing.length > 1) return
     for (const [key, m] of this.chunks) if (!seen.has(key)) { if (m.mesh) { m.mesh.removeFromParent(); m.mesh.geometry.dispose() } this.chunks.delete(key) }
     this.scenery.show([...this.chunks.values()].map(m => m.c))
     this.sifted.x = NaN

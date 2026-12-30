@@ -6,6 +6,7 @@ import { CAST } from './cast'
 import { Glass } from './glass'
 import { AIR } from './look'
 import { enrich, load, model } from './models'
+import { Ranks } from './ranks'
 import { type Cls, LEADS } from './sim'
 import { skyAt, Stage } from './stage'
 
@@ -24,6 +25,7 @@ function shoot(r: THREE.WebGLRenderer, cls: Cls): HTMLCanvasElement {
   const back = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vUv; void main(){ vec2 p=(vUv-.5)*vec2(3.2,1.8)*1.6; vec3 c=mix(vec3(1.,.60,.34),vec3(.42,.62,.86),smoothstep(-.9,.9,p.y-p.x*.25)); c+=vec3(1.,.72,.38)*.75*exp(-3.*distance(p,vec2(.75,.35))); gl_FragColor=vec4(c*.82,1.); }' }))
   back.position.set(0, top - 0.3, -8)
   scene.add(back, body.root, sun, hemi, fill)
+  const ranks = new Ranks(scene)
   cam.position.set(0, top + 0.1, 3.15)
   cam.lookAt(0, top - 0.34, 0)
   cam.updateMatrixWorld()
@@ -44,6 +46,7 @@ function shoot(r: THREE.WebGLRenderer, cls: Cls): HTMLCanvasElement {
   out.dispose()
   glass.dispose()
   body.dispose()
+  ranks.dispose()
   back.geometry.dispose()
   back.material.dispose()
   return can

@@ -1,6 +1,6 @@
 // Blood, brass, smoke, tracers, and the stains that stay for the rest of the run.
 import * as THREE from 'three'
-import { stainMaterial } from './look'
+import { SHADOW, stainMaterial } from './look'
 import { depth, place } from './map'
 import { shadeMaterial } from './props'
 
@@ -148,6 +148,8 @@ export class Fx {
     this.needles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.012, 1, 6), new THREE.MeshLambertMaterial({ color: 0x8fa6c4, emissive: 0x2c3a52 }), STITCHES)
     this.needles.frustumCulled = false
     this.needles.castShadow = true
+    this.needles.customDepthMaterial = SHADOW
+    this.rays.visible = this.threads.visible = this.needles.visible = false
     this.needles.count = 0
     scene.add(this.stains, this.rays, this.prints, this.threads, this.needles)
     this.clear()
@@ -190,6 +192,7 @@ export class Fx {
     this.ray[i] = { t, m: M.clone() }
     this.rays.setColorAt(i, C.setRGB(r, g, b))
     this.rays.instanceColor!.needsUpdate = true
+    this.rays.visible = true
   }
 
   /** A bolt: slow enough to be seen, quiet enough to have no flash. `thin` makes a needle of it. */
@@ -225,6 +228,8 @@ export class Fx {
     }
     this.threads.count = n
     this.needles.count = m
+    this.threads.visible = n > 0; this.needles.visible = m > 0
+    if (!n && !m) return
     this.needles.instanceMatrix.needsUpdate = true
     this.threads.instanceMatrix.needsUpdate = true
     this.threads.instanceColor!.needsUpdate = true
@@ -410,8 +415,12 @@ export class Fx {
     this.hard.step(dt)
     this.soft.step(dt)
     this.hot.step(dt)
-    this.ray.forEach((r, i) => { if (r.t > 0) { r.t -= dt; this.rays.setMatrixAt(i, r.t > 0 ? r.m : HIDE) } })
-    this.rays.instanceMatrix.needsUpdate = true
+    if (this.rays.visible) {
+      let live = false
+      this.ray.forEach((r, i) => { if (r.t > 0) { r.t -= dt; this.rays.setMatrixAt(i, r.t > 0 ? r.m : HIDE); live ||= r.t > 0 } })
+      this.rays.instanceMatrix.needsUpdate = true
+      this.rays.visible = live
+    }
     this.flash.forEach((f, i) => { f.t = Math.max(0, f.t - dt); this.lights[i]!.intensity = f.power * f.t / f.max })
     this.rings = this.rings.filter(r => {
       r.t += dt * 2.6

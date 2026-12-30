@@ -358,3 +358,16 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Checked** with a machine made slow on purpose (very weak, weak, middling, strong, strong until a fight, and a browser held to 30 a second), a whole trip over the three stops, and the bots, who play as before.
 
 **Not known yet:** how it settles on a real weak laptop or an old phone. Those were pretended here.
+
+### The same day: less work in every frame
+
+- **What the person directing said:** I don't only mean the download, I also mean what the machine has to do to play.
+- **They were right to ask again.** Fewer triangles had helped the graphics card, but the processor was still asked for almost as much: with 1,322 orders to the card in every frame of a fight, a weak laptop would be late whatever its card is.
+- **Everybody with the same body is drawn in one go** (`src/ranks.ts`). What each of them is doing goes to the card in one small picture, a row for each. It used to be a picture and a drawing per person, and another for the shadow.
+- **The orders in a frame went from 1,322 to 567 in high, 496 in low and 434 in the lowest.**
+- **What that is worth, at the pace of a real screen:** a whole frame of a fight took the processor 3.9 ms in 1.4.0, on a desktop. Now it takes 3.1 in high and 2.8 in low. Waiting for the graphics card to finish as well: 6.4 before, 4.4 now in high. The average of three stops, twice each, with other work going on in the same computer.
+- **The score was the most expensive thing on the screen.** Its number was put into words sixty times a second, and the whole page laid out again, with nothing new to say. The page changed 57 times in a frame. Now it changes when something does.
+- **Grass was drawn twice,** once for each side of a blade, and the renderer looked for the right shader again every time. Now both sides go at once.
+- **On the low steps fewer of the dead stay on the ground:** 12, 8 or 5, instead of 22. Medium and high keep them all.
+- **High is the same picture.** Up to 45 bodies in every pose, at three stops and two times of day, before and after: about 370 pixels in 1.4 million differ, by a hair.
+- **What went wrong on the way:** the first comparison found the grass lighter. Drawn in one go, the back of a blade had lost its shade. It has it again. And the first timing promised four times less work. It drew as fast as it could, which no game does. Timed one frame at a time, like a screen asks for them, it is about a third less.

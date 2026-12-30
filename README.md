@@ -98,6 +98,7 @@ Built with three.js, TypeScript and Vite. The people, the dead and the heavy pro
 | `src/look.ts`, `src/grass.ts` | The colours of the afternoon, every surface, the ground and what grows on it |
 | `src/glass.ts` | The last touch: glow and film |
 | `src/quality.ts` | How much gets drawn: the steps from low to high, and who decides |
+| `src/ranks.ts` | Everybody with the same body, drawn in one go |
 | `src/models.ts`, `src/pack/` | The 3D models, packed small: a light body first, the full one while you play |
 | `src/faces.ts`, `src/darkroom.ts` | The portraits, and where they are taken |
 | `src/cast.ts` | The eleven people: walk, voice, how they hold a weapon |

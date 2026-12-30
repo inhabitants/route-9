@@ -5,6 +5,7 @@ import { t as say } from './words'
 import { Build } from './geo'
 import { bodyLook, bodyMaterial, evenly, paintMaterial, thingMaterial } from './look'
 import { copy, model, type ModelName } from './models'
+import { Soul } from './ranks'
 import type { Cls, ZKind } from './sim'
 
 // 0 hips, 1 chest, 2 head, 3 armL, 4 foreL, 5 armR, 6 foreR, 7 legL, 8 shinL, 9 legR, 10 shinR. Left is +x, ahead is +z.
@@ -86,11 +87,16 @@ export class Body {
   twin = false
   private phase = Math.random() * 6.28
   private rig: Rig | null = null
-  private mat: THREE.Material
+  /** Its own only when it has no bones. */
+  private mat: THREE.Material | null = null
   private held: THREE.Mesh | null = null
   private other: THREE.Mesh | null = null
   private shift = 0
-  private skeleton: THREE.Skeleton | null = null
+  private soul: Soul | null = null
+  /** Where every bone ends up, seen from the root. */
+  private lie = PARENT.map(() => new THREE.Matrix4())
+  /** What hangs from a bone. */
+  private hung: { it: THREE.Object3D; bone: number; at: THREE.Matrix4 }[] = []
   private skis: THREE.Mesh[] = []
   /** Right hand first. */
   private pins: THREE.Mesh[] = []
@@ -102,9 +108,8 @@ export class Body {
     const name = shape(kind, cls, variant), m = model(name), l = this.look, solid = WHOLE[kind]
     this.tall = m.hi[1] * 1.12 + (kind === 'snowball' ? BALL : 0.4)
     this.wide = Math.max(m.hi[0], m.hi[2], -m.lo[0], -m.lo[2]) + 0.7
-    this.mat = bodyMaterial(m.map, l, solid ?? (name === 'azul' ? 'cape' : 'body'))
     if (solid) {
-      const g = new THREE.Mesh(m.geo, this.mat)
+      const g = new THREE.Mesh(m.geo, this.mat = bodyMaterial(m.map, l, solid))
       g.castShadow = g.receiveShadow = true
       g.frustumCulled = false
       if (kind === 'snowball') g.position.y = BALL
@@ -113,19 +118,12 @@ export class Body {
       return
     }
     const r = this.rig = rig(name)
-    r.rest.forEach((p, i) => {
+    r.rest.forEach(p => {
       const b = new THREE.Bone()
       b.position.copy(p)
-      if (PARENT[i]! >= 0) this.bones[PARENT[i]!]!.add(b)
       this.bones.push(b)
     })
-    const mesh = new THREE.SkinnedMesh(m.geo, this.mat)
-    mesh.add(this.bones[0]!)
-    this.skeleton = new THREE.Skeleton(this.bones, r.inverse)
-    mesh.bind(this.skeleton, new THREE.Matrix4())
-    mesh.castShadow = mesh.receiveShadow = true
-    mesh.frustumCulled = false
-    this.root.add(mesh)
+    this.soul = new Soul(name, this.root, l)
     if (kind === 'walker' || kind === 'crawler' || kind === 'runner' || kind === 'surfer' || kind === 'skier') {
       // The same three people, never the same twice: how tall, how faded, what colour the shirt was.
       const k = (n: number) => ((variant * n + 7) % 17) / 16
@@ -137,7 +135,15 @@ export class Body {
     if (kind === 'skier') { this.skis = [ski(1), ski(-1)]; this.root.add(...this.skis) }
     if (kind === 'turned') l.rot.value = 1
     if (kind === 'crawler') for (const i of [7, 9]) this.bones[i]!.scale.setScalar(0.02) // only the upper half made it
-    if (kind === 'person') { l.tint.value.set(0, 1.08, 1.22); const g = CAST[cls].hold.gun; if (g) { this.held = gun(g); this.root.add(this.held) } if (cls === 'needles') this.pins = [6, 4].map(i => { const f = fan(r.arm[1] - 0.02); this.bones[i]!.add(f); return f }) }
+    if (kind === 'person') { l.tint.value.set(0, 1.08, 1.22); const g = CAST[cls].hold.gun; if (g) { this.held = gun(g); this.root.add(this.held) } if (cls === 'needles') this.pins = [6, 4].map(i => { const f = fan(r.arm[1] - 0.02); this.hang(f, i); return f }) }
+    this.bend()
+  }
+
+  private hang(it: THREE.Object3D, bone: number): void {
+    it.updateMatrix()
+    it.matrixAutoUpdate = false
+    this.hung.push({ it, bone, at: it.matrix.clone() })
+    this.root.add(it)
   }
 
   /** The sticker they were wearing when it happened: that is how you know who it was. */
@@ -161,7 +167,8 @@ export class Body {
     this.badge.position.set(0, y - chest.y, z + 0.05 - chest.z)
     this.badge.rotation.x = -0.12
     this.badge.castShadow = true
-    this.bones[1]!.add(this.badge)
+    this.hang(this.badge, 1)
+    this.bend()
   }
   private badge: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null = null
 
@@ -188,10 +195,26 @@ export class Body {
 
   /** speed in m/s; aim 0..1; swing 0..1 through an attack; fall 0..1 when dying; stuck 0..1: the feet are nailed down and the rest still wants to go. */
   pose(dt: number, o: { speed: number; aim?: number; swing?: number; fall?: number; kick?: number; cower?: number; side?: number; stuck?: number }): void {
-    const k = this.kind, t = performance.now() / 1000 + this.phase, run = Math.min(1, o.speed / 2.2), fall = o.fall ?? 0, sw = o.swing ?? 0
-    const G = CAST[this.cls].gait
-    this.phase += dt * o.speed * (k === 'stilt' ? 1.7 : k === 'person' ? G.stride : 2.5)
-    const p = this.phase
+    const k = this.kind, t = performance.now() / 1000 + this.phase
+    this.phase += dt * o.speed * (k === 'stilt' ? 1.7 : k === 'person' ? CAST[this.cls].gait.stride : 2.5)
+    if (!this.root.visible && !o.fall && k !== 'person' && k !== 'snowball') return // nobody is looking
+    this.move(dt, t, o)
+    if (this.soul) this.bend()
+  }
+
+  /** From how it bends to where every bone ends up. */
+  private bend(): void {
+    this.bones.forEach((b, i) => {
+      const at = this.lie[i]!, up = PARENT[i]!
+      b.updateMatrix()
+      if (up < 0) at.copy(b.matrix); else at.multiplyMatrices(this.lie[up]!, b.matrix)
+      this.soul!.bone(i, M.multiplyMatrices(at, this.rig!.inverse[i]!))
+    })
+    for (const h of this.hung) h.it.matrix.multiplyMatrices(this.lie[h.bone]!, h.at)
+  }
+
+  private move(dt: number, t: number, o: { speed: number; aim?: number; swing?: number; fall?: number; kick?: number; cower?: number; side?: number; stuck?: number }): void {
+    const k = this.kind, p = this.phase, run = Math.min(1, o.speed / 2.2), fall = o.fall ?? 0, sw = o.swing ?? 0, G = CAST[this.cls].gait
     if (k === 'snowball') {
       this.roll += o.speed * dt / BALL
       const g = this.root.children[0]!
@@ -317,9 +340,9 @@ export class Body {
   }
 
   dispose(): void {
-    this.mat.dispose()
+    this.mat?.dispose()
     if (this.badge) { this.badge.material.map?.dispose(); this.badge.material.dispose(); this.badge.geometry.dispose() }
-    this.skeleton?.dispose()
+    this.soul?.leave()
     this.root.removeFromParent()
   }
 }

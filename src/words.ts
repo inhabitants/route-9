@@ -280,7 +280,8 @@ export function speak(l: Lang, keep = true): void { now = l; if (keep) write(LAN
 
 const fill = (text: string, with_: Partial<Record<string, string | number>>) => text.replace(/\{(\w+)\}/g, (all, k: string) => `${with_[k] ?? all}`)
 export const t = (w: Word, with_: Partial<Record<string, string | number>> = {}): string => fill(now === 'pt' ? PT[w] : w, with_)
-export const num = (n: number): string => n.toLocaleString(now === 'pt' ? 'pt-BR' : 'en-US')
+const numbers = { en: new Intl.NumberFormat('en-US'), pt: new Intl.NumberFormat('pt-BR') }
+export const num = (n: number): string => numbers[now].format(n)
 /** How this language says a place: on its own, after "the", where you are, where you are going. */
 export function spot(p: Place): Record<keyof Spot, string> {
   if (now === 'pt') return STOP_PT[p]

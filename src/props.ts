@@ -1,7 +1,7 @@
 // What was left by the side of Route 9. The big things are sculpted models, one draw call per kind; signs and poles are built here.
 import * as THREE from 'three'
 import { Build } from './geo'
-import { evenly, paintMaterial, thingMaterial } from './look'
+import { evenly, paintMaterial, SHADOW, thingMaterial } from './look'
 import { CHUNK, type Chunk, depth, place, type Prop, rng } from './map'
 import type { Place } from './places'
 import { MARKED, Marks, sign } from './marks'
@@ -53,6 +53,7 @@ export class Scenery {
       geo.setAttribute('tint', tint)
       const mesh = new THREE.InstancedMesh(geo, thingMaterial(m.map, k), k.max), lot: Lot = { mesh, tint, max: k.max, at: new Float32Array(k.max * 16), hue: new Float32Array(k.max * 3), high: m.hi[1], wide: Math.hypot(Math.max(m.hi[0], -m.lo[0]), Math.max(m.hi[2], -m.lo[2])) }
       mesh.castShadow = mesh.receiveShadow = true
+      mesh.customDepthMaterial = SHADOW
       mesh.frustumCulled = false
       mesh.count = 0
       // What is in the picture comes first in the list, and what only throws a shadow into it comes after.
@@ -226,6 +227,7 @@ export function cellGeometry(): THREE.BufferGeometry {
 }
 export function medMesh(max: number): THREE.InstancedMesh {
   const m = single('medkit', {}), mesh = new THREE.InstancedMesh(m.geometry, m.material, max)
+  mesh.customDepthMaterial = SHADOW
   mesh.castShadow = true
   mesh.frustumCulled = false
   return mesh
