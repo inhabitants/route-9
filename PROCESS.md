@@ -371,3 +371,5 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **On the low steps fewer of the dead stay on the ground:** 12, 8 or 5, instead of 22. Medium and high keep them all.
 - **High is the same picture.** Up to 45 bodies in every pose, at three stops and two times of day, before and after: about 370 pixels in 1.4 million differ, by a hair.
 - **What went wrong on the way:** the first comparison found the grass lighter. Drawn in one go, the back of a blade had lost its shade. It has it again. And the first timing promised four times less work. It drew as fast as it could, which no game does. Timed one frame at a time, like a screen asks for them, it is about a third less.
+
+**Asked whether to publish it** before anybody had opened it on a weak laptop, the person directing said yes: that way the link can be opened on one. This went out as 1.5.0.
