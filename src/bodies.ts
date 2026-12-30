@@ -3,8 +3,8 @@ import * as THREE from 'three'
 import { CAST } from './cast'
 import { t as say } from './words'
 import { Build } from './geo'
-import { bodyLook, bodyMaterial, paintMaterial, thingMaterial } from './look'
-import { model, type ModelName } from './models'
+import { bodyLook, bodyMaterial, evenly, paintMaterial, thingMaterial } from './look'
+import { copy, model, type ModelName } from './models'
 import type { Cls, ZKind } from './sim'
 
 // 0 hips, 1 chest, 2 head, 3 armL, 4 foreL, 5 armR, 6 foreR, 7 legL, 8 shinL, 9 legR, 10 shinR. Left is +x, ahead is +z.
@@ -32,13 +32,11 @@ function rig(name: ModelName): Rig {
   return r
 }
 
-const guns = new Map<string, THREE.MeshStandardMaterial>()
+const guns = new Map<string, { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial }>()
 function gun(name: ModelName): THREE.Mesh {
-  const m = model(name)
-  let mat = guns.get(name)
-  if (!mat) { mat = thingMaterial(m.map, { rough: 0.5, metal: 0.25, solid: true }); guns.set(name, mat) }
-  if (!m.geo.getAttribute('tint')) m.geo.setAttribute('tint', new THREE.BufferAttribute(new Float32Array(m.geo.getAttribute('position').count * 3).map((_, i) => i % 3 ? 1.12 : 0), 3))
-  const g = new THREE.Mesh(m.geo, mat)
+  let made = guns.get(name)
+  if (!made) { made = { geo: copy(name, evenly(1.12)), mat: thingMaterial(model(name).map, { rough: 0.5, metal: 0.25, solid: true }) }; guns.set(name, made) }
+  const g = new THREE.Mesh(made.geo, made.mat)
   g.castShadow = true
   g.frustumCulled = false
   return g
@@ -77,6 +75,9 @@ const shape = (kind: ZKind | 'person', cls: Cls, v: number): ModelName =>
 
 export class Body {
   readonly root = new THREE.Group()
+  /** How high it stands and how far it reaches from the middle, arms and all. */
+  readonly tall: number
+  readonly wide: number
   private bones: THREE.Bone[] = []
   private look = bodyLook()
   readonly flash = this.look.flash
@@ -99,6 +100,8 @@ export class Body {
 
   constructor(readonly kind: ZKind | 'person', readonly cls: Cls, variant: number) {
     const name = shape(kind, cls, variant), m = model(name), l = this.look, solid = WHOLE[kind]
+    this.tall = m.hi[1] * 1.12 + (kind === 'snowball' ? BALL : 0.4)
+    this.wide = Math.max(m.hi[0], m.hi[2], -m.lo[0], -m.lo[2]) + 0.7
     this.mat = bodyMaterial(m.map, l, solid ?? (name === 'azul' ? 'cape' : 'body'))
     if (solid) {
       const g = new THREE.Mesh(m.geo, this.mat)

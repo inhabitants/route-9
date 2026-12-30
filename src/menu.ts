@@ -4,6 +4,7 @@ import type { Account } from './account'
 import * as board from './board'
 import { badgesHtml, count } from './book'
 import { elsewhere, filmHtml, hasFilm } from './film'
+import { type Want, WANTS } from './quality'
 import type { Cls } from './sim'
 import type { Level, Sound } from './sound'
 import { type Lang, lang, LANGS, speak, spot, t, type Word } from './words'
@@ -13,6 +14,8 @@ const KEYS: Record<string, Way> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
   Enter: 'take', NumpadEnter: 'take', Space: 'take', Escape: 'back', KeyP: 'menu',
 }
+/** What each picture is called. */
+const PICTURE: Record<Want, Word> = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' }
 const LEVELS: [Level, Word][] = [['all', 'Volume'], ['song', 'Music'], ['fx', 'Effects']]
 /** Seconds without a touch before an event floor gets its opening screen back. */
 const ALONE = 45
@@ -27,6 +30,8 @@ interface Host {
   /** Nobody is watching over this machine. */
   event: boolean
   face: (c: Cls) => string
+  /** How much gets drawn: what was asked for, and where it stands. */
+  picture: { readonly want: Want; readonly level: Want; choose: (w: Want) => void }
   opened: () => void
   /** `gone`: how many seconds the road was standing still. */
   closed: (gone: number) => void
@@ -120,6 +125,7 @@ export class Menu {
     else if (way === 'back') this.back()
     else if (way === 'up' || way === 'down') { this.mark(rows[(i + (way === 'up' ? rows.length - 1 : 1)) % rows.length]!); this.host.sound.tick() }
     else if (row instanceof HTMLInputElement) { if (way !== 'take') this.level(row.dataset['do'] as Level, Number(row.value) + (way === 'left' ? -1 : 1)) }
+    else if (row.dataset['do'] === 'look' && way !== 'take') { const { picture } = this.host; picture.choose(WANTS[(WANTS.indexOf(picture.want) + (way === 'left' ? WANTS.length - 1 : 1)) % WANTS.length]!) }
     else if (way === 'take' || row.dataset['do'] === 'lang') this.take(row.dataset['do']!)
   }
   private take(what: string): void {
@@ -132,6 +138,7 @@ export class Menu {
     else if (what === 'film') { if (!elsewhere()) this.turn('film') }
     else if (what === 'leave') host.leave()
     else if (what === 'pair') host.pair()
+    else if (what === 'look') { const { picture } = host; picture.choose(WANTS[(WANTS.indexOf(picture.want) + 1) % WANTS.length]!) }
     else if (what === 'lang') { const all = Object.keys(LANGS) as Lang[]; speak(all[(all.indexOf(lang()) + 1) % all.length]!); host.spoke(); this.turn('list', 'lang') }
   }
   private back(): void { if (this.view === 'list') this.close(); else this.turn('list', this.view) }
@@ -152,6 +159,10 @@ export class Menu {
     }
   }
 
+  /** Which picture, and on auto, which one that is right now. */
+  picture(): void { const s = this.el.querySelector('[data-do=look] span'); if (s) s.innerHTML = this.looks() }
+  private looks(): string { const { want, level } = this.host.picture; return WANTS.map(w => `<b class="${w === want ? 'now' : want === 'auto' && w === level ? 'is' : ''}">${t(PICTURE[w])}</b>`).join('') }
+
   private turn(view: typeof this.view, on?: string): void {
     this.view = view
     this.el.innerHTML = `<div class="sign ${view}">${view === 'list' ? this.list() : `${view === 'two' ? this.two() : view === 'best' ? this.best() : view === 'badges' ? this.badges() : `<h2>${t('The film')}</h2>${filmHtml(t('The film'))}`}<button data-do="back">${t('Back')}</button>`}</div>`
@@ -168,7 +179,8 @@ export class Menu {
       ${this.host.event ? '' : `<button data-do="badges">${t('Badges')}<span class="count">${count()}</span></button>`}
       ${hasFilm() && !this.host.event ? `<button data-do="film">${t('The film')}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2 18 10 5 18Z"/></svg></button>` : ''}
       <button data-do="lang">${t('Language')}<span>${(Object.keys(LANGS) as Lang[]).map(l => `<b class="${l === lang() ? 'now' : ''}">${LANGS[l]}</b>`).join('')}</span></button></div>
-      <div>${LEVELS.map(([k, w]) => `<label>${t(w)}<input type="range" min="0" max="10" step="1" data-do="${k}"></label>`).join('')}
+      <div><button data-do="look">${t('Picture')}<span class="looks">${this.looks()}</span></button>
+      ${LEVELS.map(([k, w]) => `<label>${t(w)}<input type="range" min="0" max="10" step="1" data-do="${k}"></label>`).join('')}
       ${playing ? `<button data-do="leave" class="exit">${t('Exit')}${arrow(45)}</button>` : ''}</div>`
   }
 

@@ -1,11 +1,11 @@
 // What was left by the side of Route 9. The big things are sculpted models, one draw call per kind; signs and poles are built here.
 import * as THREE from 'three'
 import { Build } from './geo'
-import { paintMaterial, thingMaterial } from './look'
+import { evenly, paintMaterial, thingMaterial } from './look'
 import { CHUNK, type Chunk, depth, place, type Prop, rng } from './map'
 import type { Place } from './places'
 import { MARKED, Marks, sign } from './marks'
-import { model, type ModelName } from './models'
+import { copy, model, type ModelName } from './models'
 
 /** How each model takes the light, and how many can be around at once. */
 const KIND: Partial<Record<ModelName, { max: number; rough?: number; metal?: number; leaf?: number }>> = {
@@ -25,37 +25,70 @@ export const THINGS: Record<Place, ModelName[]> = {
 const TRUNK = new Set<ModelName>(['oak', 'cypress', 'palm', 'pine'])
 const UP = new THREE.Vector3(0, 1, 0)
 
+/** Everything of one kind that is around, seen or not, and the mesh that draws what is. */
+interface Lot { mesh: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; max: number; at: Float32Array; hue: Float32Array; high: number; wide: number }
+/** 2 it is in the picture, 1 only its shadow can be, 0 neither. */
+export type Eye = (x: number, z: number, high: number, wide: number) => 0 | 1 | 2
+
 export class Scenery {
   readonly group = new THREE.Group()
-  private sets = new Map<ModelName, { mesh: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute; max: number }>()
+  private sets = new Map<ModelName, Lot>()
   private shade: THREE.InstancedMesh
   private marks = new Marks()
   private n = new Map<ModelName, number>()
 
   constructor() {
-    for (const [name, k] of Object.entries(KIND) as [ModelName, { max: number; rough?: number; metal?: number; leaf?: number }][]) {
-      const m = model(name), geo = m.geo.clone(), tint = new THREE.InstancedBufferAttribute(new Float32Array(k.max * 3), 3)
-      geo.setAttribute('tint', tint)
-      const mesh = new THREE.InstancedMesh(geo, thingMaterial(m.map, k), k.max)
-      mesh.castShadow = mesh.receiveShadow = true
-      mesh.frustumCulled = false
-      this.sets.set(name, { mesh, tint, max: k.max })
-      this.group.add(mesh)
-    }
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), shadeMaterial(), 420)
     this.shade.frustumCulled = false
     this.shade.renderOrder = 1
     this.group.add(this.shade, this.marks.group)
   }
 
+  /** The things of one more stop have come in. */
+  stock(names: ModelName[]): void {
+    for (const name of names) {
+      const k = KIND[name]
+      if (!k || this.sets.has(name)) continue
+      const m = model(name), geo = copy(name), tint = new THREE.InstancedBufferAttribute(new Float32Array(k.max * 3), 3)
+      geo.setAttribute('tint', tint)
+      const mesh = new THREE.InstancedMesh(geo, thingMaterial(m.map, k), k.max), lot: Lot = { mesh, tint, max: k.max, at: new Float32Array(k.max * 16), hue: new Float32Array(k.max * 3), high: m.hi[1], wide: Math.hypot(Math.max(m.hi[0], -m.lo[0]), Math.max(m.hi[2], -m.lo[2])) }
+      mesh.castShadow = mesh.receiveShadow = true
+      mesh.frustumCulled = false
+      mesh.count = 0
+      // What is in the picture comes first in the list, and what only throws a shadow into it comes after.
+      let seen = 0
+      mesh.onBeforeShadow = () => { seen = mesh.count; mesh.count = mesh.userData['cast'] as number }
+      mesh.onAfterShadow = () => { mesh.count = seen }
+      this.sets.set(name, lot)
+      this.group.add(mesh)
+    }
+  }
+
+  /** Leave out whatever is not in the picture and does not throw a shadow into it. */
+  sift(eye: Eye): void {
+    for (const [name, s] of this.sets) {
+      const all = this.n.get(name) ?? 0, to = s.mesh.instanceMatrix.array, hue = s.tint.array
+      let n = 0, seen = 0
+      const kind = Array.from({ length: all }, (_, i) => { const m = i * 16, k = Math.max(Math.hypot(s.at[m]!, s.at[m + 1]!, s.at[m + 2]!), Math.hypot(s.at[m + 4]!, s.at[m + 5]!, s.at[m + 6]!)); return eye(s.at[m + 12]!, s.at[m + 14]!, s.high * k, s.wide * k) })
+      for (const want of [2, 1]) {
+        for (let i = 0; i < all; i++) if (kind[i] === want) { to.set(s.at.subarray(i * 16, i * 16 + 16), n * 16); hue.set(s.hue.subarray(i * 3, i * 3 + 3), n * 3); n++ }
+        if (want === 2) seen = n
+      }
+      s.mesh.count = seen
+      s.mesh.userData['cast'] = n
+      s.mesh.visible = n > 0
+      if (n) s.mesh.instanceMatrix.needsUpdate = s.tint.needsUpdate = true
+    }
+  }
+
   /** `size` scales, `hue` turns, `sat` fades, `val` dims. */
   private put(name: ModelName, p: Prop, x: number, z: number, rot: number, size: number | [number, number, number], hue = 0, sat = 1, val = 1, sink = 0, tip = 0): void {
-    const s = this.sets.get(name)!, i = this.n.get(name) ?? 0
-    if (i >= s.max) return
+    const s = this.sets.get(name), i = this.n.get(name) ?? 0
+    if (!s || i >= s.max) return
     const c = Math.cos(p.rot), q = Math.sin(p.rot), wx = p.x + x * c + z * q, wz = p.z - x * q + z * c, k = typeof size === 'number' ? [size, size, size] as const : size
     const m = new THREE.Matrix4().compose(new THREE.Vector3(wx, -sink, wz), new THREE.Quaternion().setFromAxisAngle(UP, p.rot + rot).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(tip, 0, tip * 0.7))), new THREE.Vector3(...k))
-    s.mesh.setMatrixAt(i, m)
-    s.tint.setXYZ(i, hue, sat, val)
+    m.toArray(s.at, i * 16)
+    s.hue.set([hue, sat, val], i * 3)
     this.n.set(name, i + 1)
     if (MARKED.has(name) && p.seed % 3 === 0) this.marks.thing(name, m)
     // Things press on the ground: a soft dark patch where they meet it.
@@ -110,7 +143,6 @@ export class Scenery {
     this.marks.begin()
     for (const c of chunks) { for (const p of c.props) this.prop(p); this.marks.ground(c, place()) }
     this.marks.end()
-    for (const [name, s] of this.sets) { s.mesh.count = this.n.get(name) ?? 0; s.mesh.visible = s.mesh.count > 0; s.mesh.instanceMatrix.needsUpdate = s.tint.needsUpdate = true }
     this.shade.count = this.n.get('heap') ?? 0
     this.shade.instanceMatrix.needsUpdate = true
   }
@@ -150,9 +182,7 @@ export function chunkGeometry(c: Chunk): THREE.BufferGeometry | null {
 
 /** One of a kind, with the attribute the instanced ones carry. */
 function single(name: ModelName, o: Parameters<typeof thingMaterial>[1], solid = true): THREE.Mesh {
-  const m = model(name), n = m.geo.getAttribute('position').count
-  const geo = m.geo.clone().setAttribute('tint', new THREE.BufferAttribute(new Float32Array(n * 3).map((_, i) => i % 3 ? 1 : 0), 3))
-  const mesh = new THREE.Mesh(geo, thingMaterial(m.map, { ...o, solid }))
+  const mesh = new THREE.Mesh(copy(name, evenly(1)), thingMaterial(model(name).map, { ...o, solid }))
   mesh.castShadow = mesh.receiveShadow = true
   mesh.frustumCulled = false
   return mesh

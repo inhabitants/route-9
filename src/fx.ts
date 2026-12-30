@@ -16,8 +16,10 @@ interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: num
 class Bits {
   mesh: THREE.InstancedMesh
   private list: (Bit | null)[]
+  private ink: Float32Array
   private at = 0
   constructor(scene: THREE.Scene, private n: number, lit: boolean) {
+    this.ink = new Float32Array(n * 3)
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, lit ? 1 : 2), lit ? new THREE.MeshLambertMaterial() : new THREE.MeshBasicMaterial(), n)
     this.mesh.frustumCulled = false
     this.mesh.castShadow = false
@@ -30,26 +32,30 @@ class Bits {
     this.at = (this.at + 1) % this.n
     const life = b.life ?? 0.6
     this.list[i] = { vx: 0, vy: 0, vz: 0, s: 0.06, g: 9, spin: Math.random() * 9, grow: 0, ...b, life, max: life }
-    this.mesh.setColorAt(i, C.set(color).multiplyScalar(power))
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+    C.set(color).multiplyScalar(power).toArray(this.ink, i * 3)
   }
+  /** Only what is in the air gets drawn: the live ones move up to the front. */
   step(dt: number): void {
+    let n = 0
     for (let i = 0; i < this.n; i++) {
       const b = this.list[i]
       if (!b) continue
       b.life -= dt
-      if (b.life <= 0) { this.list[i] = null; this.mesh.setMatrixAt(i, HIDE); continue }
+      if (b.life <= 0) { this.list[i] = null; continue }
       b.vy -= b.g * dt
       b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt
       if (b.y < b.s * 0.5 && b.g > 0) { b.y = b.s * 0.5; b.vy *= -0.3; b.vx *= 0.5; b.vz *= 0.5; b.spin *= 0.4 }
       b.s += b.grow * dt
       const k = Math.min(1, b.life / b.max * 2.4) * b.s
       M.compose(P.set(b.x, b.y, b.z), Q.setFromEuler(E.set(b.spin * b.life, b.spin, 0)), S.set(k, k, k))
-      this.mesh.setMatrixAt(i, M)
+      this.mesh.setMatrixAt(n, M)
+      this.mesh.setColorAt(n++, C.fromArray(this.ink, i * 3))
     }
-    this.mesh.instanceMatrix.needsUpdate = true
+    this.mesh.count = n
+    this.mesh.visible = n > 0
+    if (n) this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true
   }
-  clear(): void { this.list.fill(null); for (let i = 0; i < this.n; i++) this.mesh.setMatrixAt(i, HIDE); this.mesh.instanceMatrix.needsUpdate = true }
+  clear(): void { this.list.fill(null); this.mesh.count = 0; this.mesh.visible = false }
 }
 
 interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; grow: number; life: number; max: number; a: number }

@@ -11,7 +11,8 @@
     "build:patch": "tsc --noEmit && vite build --config vite.patch.config.ts --mode patch",
     "build:itch": "tsc --noEmit && vite build --config vite.patch.config.ts --mode itch",
     "preview": "vite preview --port 5309",
-    "check": "node check/run.mjs"
+    "check": "node check/run.mjs",
+    "faces": "vite --config vite.faces.config.ts"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",
@@ -20,6 +21,7 @@
   "devDependencies": {
     "@types/three": "^0.188.0",
     "esbuild": "^0.28.2",
+    "meshoptimizer": "^1.1.1",
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "vite-plugin-singlefile": "^2.3.4"

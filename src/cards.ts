@@ -1,13 +1,7 @@
 // The pause: three cards, one choice. Gun cards carry a portrait of whoever holds that gun, taken in the game.
-import * as THREE from 'three'
-import { Body } from './bodies'
 import { CAST } from './cast'
-import { Glass } from './glass'
-import { AIR } from './look'
-import { model } from './models'
+import { face } from './faces'
 import type { Perk, PerkId, Taken } from './perks'
-import type { Cls } from './sim'
-import { skyAt } from './stage'
 import { gun, perk, spot, t } from './words'
 
 /** Seconds before the marked card is taken for you: on an event floor people walk away. */
@@ -32,11 +26,8 @@ export class Cards {
   choice = 1
   /** Wall-clock second the cards went up: the wait must not stretch on a slow machine. */
   private since = 0
-  private faces = new Map<string, string>()
-  /** The same portraits, the size of a stamp: for the end of a stop and for the board. */
-  readonly small: Partial<Record<Cls, string>> = {}
 
-  constructor(private el: HTMLElement, private renderer: THREE.WebGLRenderer, private done: (i: number) => void) {
+  constructor(private el: HTMLElement, private done: (i: number) => void) {
     addEventListener('keydown', e => {
       if (this.el.hidden || e.repeat) return
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.mark(this.choice - 1)
@@ -66,7 +57,7 @@ export class Cards {
     offer.forEach((p, i) => {
       const b = document.createElement('button'), had = taken[p.id] ?? 0, who = p.cls ? CAST[p.cls] : null, mate = p.mate ? CAST[p.mate] : null, { name, text } = perk(p)
       if (mate || p.place) b.className = 'rare'
-      b.innerHTML = `<span class="art${mate ? ' two' : ''}">${p.cls ? [p.cls, p.mate].map(c => c ? `<img alt="" src="${this.face(c)}">` : '').join('') : `<svg viewBox="0 0 100 100" aria-hidden="true">${ICON[p.id] ?? ''}</svg>`}</span>
+      b.innerHTML = `<span class="art${mate ? ' two' : ''}">${p.cls ? [p.cls, p.mate].map(c => c ? `<img alt="" src="${face(c)}">` : '').join('') : `<svg viewBox="0 0 100 100" aria-hidden="true">${ICON[p.id] ?? ''}</svg>`}</span>
         <small>${who && mate ? t('{a} and {b}', { a: who.name, b: mate.name }) : who && p.place ? `${who.name}, ${spot(p.place).at}` : who ? `${who.name}, ${gun(p.cls!)}` : t('Everyone')}</small><strong>${name}</strong><em>${text}</em>
         <span class="had">${p.max < 9 ? Array.from({ length: p.max }, (_, k) => `<i class="${k < had ? 'in' : k === had ? 'next' : ''}"></i>`).join('') : ''}</span><span class="wait"></span>`
       b.addEventListener('click', () => this.take(i))
@@ -96,57 +87,5 @@ export class Cards {
     const w = this.el.querySelector<HTMLElement>('.on .wait')
     this.el.querySelectorAll<HTMLElement>('.wait').forEach(q => { q.style.transform = `scaleX(${q === w ? Math.max(0, left / PATIENCE) : 0})` })
     if (left <= 0) this.take(this.choice)
-  }
-
-  /** Head and shoulders in the light of the first minute. Taken once per person. */
-  face(cls: Cls): string {
-    const seen = this.faces.get(cls)
-    if (seen) return seen
-    const W = 520, H = 440, r = this.renderer, top = model(CAST[cls].body).hi[1], glass = new Glass()
-    glass.resize(W, H)
-    const keep = { haze: AIR.uHaze.value.clone(), tint: AIR.uSunTint.value.clone(), view: AIR.uSunView.value.clone(), late: AIR.uLate.value,  far: AIR.uFar.value }
-    const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(22, W / H, 0.5, 60), body = new Body('person', cls, 0), sun = new THREE.DirectionalLight(), hemi = new THREE.HemisphereLight()
-    for (let i = 0; i < 30; i++) body.pose(0, { speed: 0, aim: 0.55 })
-    body.root.rotation.y = -0.5
-    skyAt(30, sun, hemi, 'meadow')
-    const from = new THREE.Vector3(2.4, 2.6, 1.4), fill = new THREE.DirectionalLight(0xffe9cf, 1.5)
-    sun.position.copy(from)
-    fill.position.set(-2, 1.4, 4)
-    // Late sky behind them, brightest where the sun is.
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vUv; void main(){ vec2 p=(vUv-.5)*vec2(3.2,1.8)*1.6; vec3 c=mix(vec3(1.,.60,.34),vec3(.42,.62,.86),smoothstep(-.9,.9,p.y-p.x*.25)); c+=vec3(1.,.72,.38)*.75*exp(-3.*distance(p,vec2(.75,.35))); gl_FragColor=vec4(c*.82,1.); }' }))
-    back.position.set(0, top - 0.3, -8)
-    scene.add(back, body.root, sun, hemi, fill)
-    cam.position.set(0, top + 0.1, 3.15)
-    cam.lookAt(0, top - 0.34, 0)
-    cam.updateMatrixWorld()
-    AIR.uSunView.value.copy(from).normalize().transformDirection(cam.matrixWorldInverse)
-    AIR.uFar.value = 99
-    const out = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false }), px = new Uint8Array(W * H * 4)
-    r.setRenderTarget(glass.scenery)
-    r.clear()
-    r.render(scene, cam)
-    glass.finish(r, out)
-    r.readRenderTargetPixels(out, 0, 0, W, H, px)
-    r.setRenderTarget(null)
-    AIR.uHaze.value.copy(keep.haze); AIR.uSunTint.value.copy(keep.tint); AIR.uSunView.value.copy(keep.view); AIR.uLate.value = keep.late; AIR.uFar.value = keep.far
-    const can = document.createElement('canvas')
-    can.width = W; can.height = H
-    const g = can.getContext('2d')!, im = g.createImageData(W, H)
-    for (let y = 0; y < H; y++) im.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4)
-    g.putImageData(im, 0, 0)
-    out.dispose()
-    glass.dispose()
-    body.dispose()
-    back.geometry.dispose()
-    back.material.dispose()
-    const url = can.toDataURL('image/webp', 0.9)
-    this.faces.set(cls, url)
-    const tiny = document.createElement('canvas')
-    tiny.width = tiny.height = 132
-    const t = tiny.getContext('2d')!
-    t.imageSmoothingQuality = 'high'
-    t.drawImage(can, (W - H * 0.8) / 2, H * 0.17, H * 0.8, H * 0.8, 0, 0, 132, 132)
-    this.small[cls] = tiny.toDataURL('image/webp', 0.86)
-    return url
   }
 }

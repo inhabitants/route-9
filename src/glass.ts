@@ -47,10 +47,11 @@ export class Glass {
     this.scene.add(this.quad)
   }
   dispose(): void { for (const t of [this.scenery, ...(this.a ?? []), ...(this.b ?? [])]) t?.dispose() }
-  resize(w: number, h: number): void {
+  /** `samples`: how many looks at every edge. */
+  resize(w: number, h: number, samples = 4): void {
     this.dispose()
     const rt = (k: number, o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(Math.max(1, Math.round(w / k)), Math.max(1, Math.round(h / k)), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, ...o })
-    this.scenery = rt(1, { depthBuffer: true, samples: 4 })
+    this.scenery = rt(1, { depthBuffer: true, samples })
     this.a = [rt(4), rt(4)]
     this.b = [rt(14), rt(14)]
   }

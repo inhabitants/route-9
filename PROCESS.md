@@ -343,3 +343,18 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Now** the same body is taken to the measures of the slim picture, joints and all, by a script (`build` in `models/joints.py`): narrower shoulders and shirt, thinner arms and legs, feet under her, a head a little larger for the body. She is 1.91 metres instead of 1.99. The face is the same one, and nobody else in the game changed.
 
 **Asked whether this is the build they had in mind,** they said to publish it. This went out as 1.4.0.
+
+## 30 December 2026: anybody's machine can play it
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **What the person directing asked:** can the game be lighter? Does it run on the graphics card? It should look at the machine and settle on low, medium or high, open in low, and get better as things come in.
+- **It was already on the graphics card,** through WebGL 2. But it downloaded 7 MB before the first picture, and when a machine was slow it only knew how to go down.
+- **Now it opens with 1.3 MB.** Everybody has a second, light body, and the road starts with those. The full ones come in while people are already playing, one at a time. On a 10 Mbit line, from the click to the road: 3.6 seconds instead of 11.1. With no line to wait for, about 1.6 instead of 5.4.
+- **Low, medium and high.** The first visit starts in low. Then it times a few frames, tries the next step, and keeps it if it fits. If a fight gets too heavy it takes a step back. Under low there are two more steps, for machines with no real graphics card. The next visit goes straight to where the last one ended.
+- **A phone stops at medium** unless its owner asks for more on the menu.
+- **What is out of the picture is not drawn any more.** That is more than half of all the triangles, and nothing on the screen changes: compared pixel by pixel in 27 scenes, high with and without it is the same picture.
+- **Portraits used to be taken every time the game opened.** Now they are files.
+- **What went wrong on the way:** the first timing said a good graphics card could not take medium. The card was asleep: low is so little work that it runs at a seventh of its speed. Now it gets almost a second of real work before anybody times it.
+- **Checked** with a machine made slow on purpose (very weak, weak, middling, strong, strong until a fight, and a browser held to 30 a second), a whole trip over the three stops, and the bots, who play as before.
+
+**Not known yet:** how it settles on a real weak laptop or an old phone. Those were pretended here.

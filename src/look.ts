@@ -176,6 +176,9 @@ export function thingMaterial(map: THREE.Texture, o: { rough?: number; metal?: n
   })
 }
 
+/** The tint of something there is only one of: the same for every point of it. */
+export const evenly = (k: number) => (geo: THREE.BufferGeometry, points: number): void => { geo.setAttribute('tint', new THREE.BufferAttribute(new Float32Array(points * 3).map((_, i) => i % 3 ? k : 0), 3)) }
+
 /** Small things built from code: road signs, poles, canisters. Vertex colours, and a glow channel. */
 export function paintMaterial(): THREE.MeshStandardMaterial {
   return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), {
@@ -253,12 +256,16 @@ export function groundMaterial(): THREE.MeshLambertMaterial {
   })
 }
 
+/** Metres of grass around the camera, from edge to edge. */
+export const SPAN = 44
+/** Where there are fewer tufts, each one opens wider. */
+export const BROAD = { value: 1 }
 /** Blades and flowers that follow the camera: each one has a fixed place in the world and steps in as you come near. */
 export function grassMaterial(flower: boolean): THREE.MeshLambertMaterial {
   const m = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, transparent: true }), {
     key: flower ? 'flower' : 'grass',
-    uniforms: { uEye: { value: new THREE.Vector2() }, uSpan: { value: 44 } },
-    vertHead: /* glsl */`uniform sampler2D tNoise; uniform vec2 uEye; uniform float uSpan,uTime,uPlace; uniform vec4 uWho[${WHO}]; attribute vec4 spot; varying vec3 vInk; varying float vTip;
+    uniforms: { uEye: { value: new THREE.Vector2() }, uSpan: { value: SPAN }, uBroad: BROAD },
+    vertHead: /* glsl */`uniform sampler2D tNoise; uniform vec2 uEye; uniform float uSpan,uBroad,uTime,uPlace; uniform vec4 uWho[${WHO}]; attribute vec4 spot; varying vec3 vInk; varying float vTip;
       ${LAND}`,
     vert: /* glsl */`
       vec2 at=uEye+mod(spot.xy-uEye+uSpan*.5,uSpan)-uSpan*.5;
@@ -267,7 +274,7 @@ export function grassMaterial(flower: boolean): THREE.MeshLambertMaterial {
         : 'grow=smoothstep(.25,.95,grow+(spot.w-.5)*.5)*(.55+.75*thick);'}
       vec2 off=abs(at-uEye); grow*=1.-smoothstep(uSpan*.42,uSpan*.5,max(off.x,off.y));
       float tall=position.y*(.7+.6*spot.w)*grow, a=spot.z*6.283, k=clamp(position.y/${flower ? '.42' : '.36'},0.,1.);
-      vec2 b=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xz*(.5+.5*grow);
+      vec2 b=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xz*(.5+.5*grow)*uBroad;
       float gust=fb(at*3.+uTime*vec2(9.,4.)*3.)-.42, wave=sin(uTime*2.2+at.x*.9+at.y*.7+spot.w*3.);
       vec2 lean=vec2(.8,.35)*(gust*1.1+wave*.10)*k*k*.42;
       for(int i=0;i<${WHO};i++){ vec4 w=uWho[i]; if(w.z<=0.) continue; vec2 d=at-w.xy; float q=length(d); float push=1.-smoothstep(w.z*.35,w.z,q); lean+=d/max(q,.05)*push*k*.42; tall*=1.-push*.55*k; }

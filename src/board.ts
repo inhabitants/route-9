@@ -1,5 +1,6 @@
 // Scores stay on this machine. The second monitor is the same file opened with ?board.
 import { FIRST, SECOND } from './everyone'
+import { stamp } from './faces'
 import { read, write } from './keep'
 import { type Place, PLACES, STOPS } from './places'
 import { type Cls, LEADS } from './sim'
@@ -11,7 +12,7 @@ export interface Run { id: string; name: string; score: number; saved: number; t
 export interface Line { id: string; name: string; score: number; lead: Cls; road: { place: Place; out: boolean }[]; duo?: boolean }
 export interface Best { name: string; score: number; lead: Cls; at: number; duo?: boolean }
 interface Day { day: string; saved: number; kills: number; trips: number }
-const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', FACES = 'route9.faces', TURN = 'route9.turn', DAILY = 'route9.today'
+const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', TURN = 'route9.turn', DAILY = 'route9.today'
 const ROWS = 8
 const wire = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('route9')
 
@@ -64,8 +65,6 @@ export const setCamp = (p: Place, c: Camp | null) => write(CAMP, { ...read(CAMP,
 /** Whose turn it is: every new trip starts somewhere else, with someone else. */
 export const turn = (): number => read(TURN, 0)
 export const nextTurn = () => write(TURN, turn() + 1)
-/** The board draws no 3D, so the game leaves it the portraits. */
-export const keepFaces = (f: Partial<Record<Cls, string>>) => write(FACES, f)
 export const live = (score: number, squad: Cls[], name: string, place: Place) => wire?.postMessage({ type: 'live', score, squad, name, place })
 
 const SIGN: Record<Place, string> = {
@@ -92,10 +91,9 @@ export function rowsHtml(rows: Line[], face: (c: Cls) => string, fit: number, mi
 }
 
 export function showBoard(el: HTMLElement): void {
-  let fresh = '', faces: Partial<Record<Cls, string>> = {}
-  const face = (c: Cls) => faces[c] ? `<img alt="" src="${faces[c]}">` : '<span class="noface"></span>'
+  let fresh = ''
+  const face = (c: Cls) => `<img alt="" src="${stamp(c)}">`
   const draw = () => {
-    faces = read(FACES, {})
     const rows = top(), recs = best(), d = today()
     el.innerHTML = `<h1>Route 9</h1>
       <ol class="rows">${rows.map((r, i) => `<li class="${r.id === fresh ? 'new' : ''}"><span>${i + 1}</span>${face(r.lead)}${badgeHtml(r)}<em>${r.road.slice(-6).map(s => `<i class="${s.out ? '' : 'fell'}">${sign(s.place)}</i>`).join('')}</em><b>${num(r.score)}</b></li>`).join('') || `<li class="empty">${t('The road is empty. Be the first.')}</li>`}</ol>

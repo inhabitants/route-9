@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { DecalGeometry } from 'three/examples/jsm/geometries/DecalGeometry.js'
 import { patch } from './look'
 import { type Chunk, isRoadRow } from './map'
-import { model, type ModelName } from './models'
+import { model, type ModelName, whenFull } from './models'
 import type { Place } from './places'
 
 type Ink = 'paint' | 'sand' | 'snow' | 'spray' | 'white' | 'navy' | 'plate'
@@ -66,21 +66,26 @@ const SPOTS: Partial<Record<ModelName, Spot[]>> = {
   crate: [{ ink: 'white', from: 'z', at: [0, 0.5], wide: 0.8 }, { ink: 'white', from: 'x', at: [0, 0.5], wide: 0.8 }],
 }
 const cut = new Map<ModelName, { ink: Ink; geo: THREE.BufferGeometry }[]>()
-/** Projected onto the model itself, so it bends with the hull and breaks on the planks. */
+/** Projected onto the model itself, so it bends with the hull and breaks on the planks. When the full hull comes, once more. */
 export function marksOn(name: ModelName): { ink: Ink; geo: THREE.BufferGeometry }[] {
   const was = cut.get(name)
   if (was) return was
+  const out = project(name)
+  cut.set(name, out)
+  whenFull(name, () => project(name).forEach((d, i) => { const g = out[i]?.geo; if (g) { g.dispose(); g.copy(d.geo) } }))
+  return out
+}
+function project(name: ModelName): { ink: Ink; geo: THREE.BufferGeometry }[] {
   const m = model(name), mesh = new THREE.Mesh(m.geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), out: { ink: Ink; geo: THREE.BufferGeometry }[] = []
   mesh.updateMatrixWorld()
   for (const s of SPOTS[name] ?? []) {
     const turn = s.from === 'z' ? 0 : s.from === '-z' ? Math.PI : s.from === 'x' ? Math.PI / 2 : -Math.PI / 2
     const face = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn)), along = new THREE.Vector3(Math.cos(turn), 0, -Math.sin(turn))
     const start = along.clone().multiplyScalar(s.at[0]).setY(s.at[1]).addScaledVector(face, 9), hit = new THREE.Raycaster(start, face.clone().negate(), 0, 18).intersectObject(mesh)[0]
-    if (!hit) continue
+    if (!hit) { out.push({ ink: s.ink, geo: new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)) }); continue }
     const high = s.wide * 192 / 512
     out.push({ ink: s.ink, geo: new DecalGeometry(mesh, hit.point, new THREE.Euler(0, turn, s.tilt ?? 0, 'YXZ'), new THREE.Vector3(s.wide, high, 0.5)) })
   }
-  cut.set(name, out)
   return out
 }
 /** The same marks, on something there is only one of. */

@@ -22,7 +22,8 @@ Fourth version, 29 December 2026: the road has an end, there is one scoreboard f
 - **Whoever gets on the bus stays on it.** The same five go out at the next stop, and if somebody falls, whoever is waiting inside takes the empty place at the stop after. With all eleven on board, there is nobody left to find.
 - **Miss it and another one comes** 18 seconds later, as many times as it takes. Each one waits less than the last, down to 11 seconds, and every bus you miss makes the dead stronger and cuts what everything is worth in half. At an event (`?booth`) the second bus is the last.
 - **At the end of a stop** the screen says where every point came from.
-- **Esc** pauses, and so do P, the round button in the corner and Start on a gamepad. The menu has the scoreboard, how two people play, the language, three volumes (everything, music, effects) and the way out. M mutes without opening it.
+- **Esc** pauses, and so do P, the round button in the corner and Start on a gamepad. The menu has the scoreboard, how two people play, the language, the picture, three volumes (everything, music, effects) and the way out. M mutes without opening it.
+- **The picture fits the machine.** The game opens light, times itself, and adds what your machine can draw. The menu has Auto, Low, Medium and High, for whoever wants to choose.
 - **The film** of the game plays from the menu, straight from YouTube, when the game is online. English and Portuguese have a film each. Not on Patch, which lets nothing in from other sites, and not at an event.
 
 A stop lasts two and a half minutes if you catch the first bus, and has its own score. The points add up over three stops, a different place each. Between two stops the squad rides on the roof for about twelve seconds, and you steer.
@@ -64,6 +65,7 @@ Or step in later: when the second pair of hands moves, that person is in.
 - `?today` plays nothing but today's road, for a one-day contest.
 - With either of those two, a menu that nobody touches for 45 seconds closes, and the attract screen comes back.
 - `?lang=pt` or `?lang=en` sets the language. Without it the game uses the one picked in the menu, or else the browser's.
+- `?quality=low`, `medium` or `high` fixes the picture for that page, without changing what the menu remembers.
 - `?stop=meadow`, `shore` or `snow` and `?lead=pistol` (or any other weapon) fix the place and the leader.
 - Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop, the best on today's road and the day's totals. It works offline.
 - Nobody types a name: each run gets one that is easy to read out loud, like Lucky Coyote, on a "Hello, I am" sticker. At an event, scores stay in that browser's local storage, and there are no accounts, no badges and no questions at the end.
@@ -95,7 +97,9 @@ Built with three.js, TypeScript and Vite. The people, the dead and the heavy pro
 | `src/stage.ts` | Camera, sun, who the grass bends for |
 | `src/look.ts`, `src/grass.ts` | The colours of the afternoon, every surface, the ground and what grows on it |
 | `src/glass.ts` | The last touch: glow and film |
-| `src/models.ts`, `src/pack/` | The 3D models, packed small |
+| `src/quality.ts` | How much gets drawn: the steps from low to high, and who decides |
+| `src/models.ts`, `src/pack/` | The 3D models, packed small: a light body first, the full one while you play |
+| `src/faces.ts`, `src/darkroom.ts` | The portraits, and where they are taken |
 | `src/cast.ts` | The eleven people: walk, voice, how they hold a weapon |
 | `src/perks.ts`, `src/cards.ts` | The pause with three upgrades: rules, then screen |
 | `src/board.ts` | Scores, names, the board on the second monitor |

@@ -1,6 +1,6 @@
 // Grass and flowers around the camera. The map of where they grow lives in look.ts, next to the ground's.
 import * as THREE from 'three'
-import { grassMaterial } from './look'
+import { BROAD, grassMaterial, SPAN } from './look'
 import { rng } from './map'
 
 function tuft(): THREE.BufferGeometry {
@@ -23,10 +23,10 @@ function flower(): THREE.BufferGeometry {
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3))
 }
 
-const SPAN = 44
 export class Grass {
   readonly group = new THREE.Group()
-  private sets: { mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; all: number }[] = []
+  private sets: { mesh: THREE.Mesh; geo: THREE.InstancedBufferGeometry; all: Float32Array; spot: THREE.InstancedBufferAttribute }[] = []
+  private share = 1
   constructor(many = 15000, blooms = 1500) {
     for (const [base, n, bloom] of [[tuft(), many, false], [flower(), blooms, true]] as const) {
       const g = new THREE.InstancedBufferGeometry(), r = rng(bloom ? 8 : 3), spot = new Float32Array(n * 4), side = Math.ceil(Math.sqrt(n))
@@ -35,18 +35,39 @@ export class Grass {
       g.setIndex(base.getIndex())
       const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.imul(a, 2654435761) % 1009 - Math.imul(b, 2654435761) % 1009) // so that fewer means thinner, not a hole
       order.forEach((c, i) => spot.set([(c % side + r()) / side * SPAN, (Math.floor(c / side) + r()) / side * SPAN, r(), r()], i * 4))
-      g.setAttribute('spot', new THREE.InstancedBufferAttribute(spot, 4))
-      g.instanceCount = n
+      const near = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage)
+      g.setAttribute('spot', near)
+      g.instanceCount = 0
       const mesh = new THREE.Mesh(g, grassMaterial(bloom))
       mesh.frustumCulled = false
       mesh.receiveShadow = true
       mesh.renderOrder = 6 // after the blue shapes of people behind walls, or every blade would count as a wall
-      this.sets.push({ mesh, geo: g, all: n })
+      this.sets.push({ mesh, geo: g, all: spot, spot: near })
       this.group.add(mesh)
     }
   }
-  /** 0 to 1: a weak machine grows less of it. */
-  thin(k: number): void { for (const s of this.sets) s.geo.instanceCount = Math.floor(s.all * k) }
+  /** 0 to 1: a weak machine grows less of it, and each tuft opens wider to cover the same ground. */
+  thin(k: number): void { this.share = k; BROAD.value = Math.min(1.7, 1 / Math.sqrt(Math.max(0.1, k))) }
+  /** Only the tufts in the picture get drawn. It is a quarter of them. */
+  sift(x: number, z: number, sees: (x: number, z: number) => boolean): void {
+    for (const s of this.sets) {
+      const to = s.spot.array, last = Math.floor(s.all.length / 4 * this.share) * 4, half = SPAN / 2
+      let n = 0
+      for (let i = 0; i < last; i += 4) {
+        // Where the shader will put it.
+        const a = s.all[i]! - x + half, b = s.all[i + 1]! - z + half
+        if (!sees(x - half + a - Math.floor(a / SPAN) * SPAN, z - half + b - Math.floor(b / SPAN) * SPAN)) continue
+        to[n] = s.all[i]!; to[n + 1] = s.all[i + 1]!; to[n + 2] = s.all[i + 2]!; to[n + 3] = s.all[i + 3]!
+        n += 4
+      }
+      s.geo.instanceCount = n / 4
+      s.mesh.visible = n > 0
+      if (!n) continue
+      s.spot.clearUpdateRanges()
+      s.spot.addUpdateRange(0, n)
+      s.spot.needsUpdate = true
+    }
+  }
   follow(x: number, z: number): void {
     for (const s of this.sets) { const u = (s.mesh.material as THREE.Material).userData['u'] as Record<string, THREE.IUniform> | undefined; if (u) (u['uEye']!.value as THREE.Vector2).set(x, z) }
   }

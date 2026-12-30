@@ -1,5 +1,5 @@
 # Everything the page needs to know about the models, in one small file: quantised meshes, gzipped, then WebP textures.
-# python pack.py <folder written by rig.py> <ground textures> <src/pack> [names]
+# python pack.py <folder written by rig.py> <ground textures> <models/pack> [names]
 # With names, only those are added, or changed if they were the last to come in: nobody else's bytes move.
 import sys, os, json, gzip, io, numpy as np
 from PIL import Image, ImageDraw

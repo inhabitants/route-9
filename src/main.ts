@@ -13,12 +13,14 @@ import { CAST } from './cast'
 import { Finale } from './finale'
 import { Fx } from './fx'
 import { paintMaterial } from './look'
-import { loadModels, type ModelName } from './models'
+import { fetchFaces, stamp, face as portrait } from './faces'
+import { enrich, load, loaded, type ModelName, type Pack } from './models'
 import { Hands } from './input'
 import { HANDS, Menu } from './menu'
 import { after, type Place, PLACES, STOP, STOPS } from './places'
 import { depth } from './map'
 import { busModel, campModel, cellGeometry, medMesh, shadeMaterial, supplyModel, THINGS } from './props'
+import { HELD, Tuner, type Want } from './quality'
 import { angle, isBoss, LEADS, pair, pilot, RULES, Sim, streak, trip, type Cls, type Ev, type Input, type Trip, ZED, type Zed } from './sim'
 import { Sound } from './sound'
 import { Stage, VIEW } from './stage'
@@ -40,10 +42,27 @@ const PAIR = 30
 /** ?booth: one stop per person, for an event floor. ?today: nothing but the road of the day. ?stop=shore and ?lead=coil: always there, always them. */
 const ASK = new URLSearchParams(location.search), BOOTH = ASK.has('booth'), TODAY = ASK.has('today'), EVENT = BOOTH || TODAY
 if (ASK.has('board')) board.showBoard($('board'))
-else void loadModels().then(play)
+else if (import.meta.env.DEV && ASK.has('faces')) void import('./darkroom').then(d => d.darkroom())
+else void open()
 
-async function play(): Promise<void> {
-  const stage = new Stage($<HTMLCanvasElement>('view'))
+/** Whose turn it is, and where. The attract screen plays exactly the trip you are about to take. */
+function whose(daily: boolean): { place: Place; lead: Cls } {
+  if (daily) return board.daily()
+  const n = board.turn(), place = ASK.get('stop') as Place, lead = ASK.get('lead') as Cls
+  return { place: PLACES.includes(place) ? place : PLACES[n % PLACES.length]!, lead: LEADS.includes(lead) ? lead : LEADS[n % LEADS.length]! }
+}
+const nap = (ms: number) => new Promise<void>(go => setTimeout(go, ms))
+/** The light side of a pack, however many times it takes: on an event floor the Wi-Fi comes and goes. */
+async function sure(p: Pack): Promise<void> { for (let i = 1; ; i++) try { return await load(p) } catch { await nap(Math.min(8, i) * 1000) } }
+/** The road opens with one place and everybody light. The rest comes while people play. */
+async function open(): Promise<void> {
+  const first = whose(TODAY).place
+  await Promise.all([sure('core'), sure(first)])
+  await play(first)
+}
+
+async function play(first: Place): Promise<void> {
+  const stage = new Stage($<HTMLCanvasElement>('view'), first)
   const fx = new Fx(stage.scene, stage.flashes)
   const storm = new Storm(stage.scene, fx)
   const sound = new Sound()
@@ -100,11 +119,38 @@ async function play(): Promise<void> {
   /** Two people have started and at least one of them has not moved yet. */
   let hinting = false
 
-  /** Whose turn it is, and where. The attract screen plays exactly the trip you are about to take. */
-  function turn(): { place: Place; lead: Cls } {
-    if (daily) return board.daily()
-    const n = board.turn(), place = ASK.get('stop') as Place, lead = ASK.get('lead') as Cls
-    return { place: PLACES.includes(place) ? place : PLACES[n % PLACES.length]!, lead: LEADS.includes(lead) ? lead : LEADS[n % LEADS.length]! }
+  const turn = () => whose(daily)
+
+  // ---------- what comes in while they play ----------
+  const brought = new Map<Place, Promise<void>>()
+  /** Each place brings somebody who is nowhere else, and they show up once before anyone is looking. */
+  const OWN: Record<Place, Zed['kind'][]> = { meadow: ['heap'], shore: ['hull'], snow: ['snowball', 'skier'] }
+  const warm = (kind: Body['kind'], i: number) => { const b = new Body(kind, kind === 'person' ? 'fists' : 'pistol', i); b.root.position.set(i * 3, 0, 3); stage.scene.add(b.root); return b }
+  /** A place is here when everything that stands there can be drawn. */
+  function bring(p: Place): Promise<void> {
+    let job = brought.get(p)
+    if (!job) {
+      job = sure(p).then(() => { stage.scenery.stock(THINGS[p]); if (ready) { for (const k of OWN[p]) warm(k, 0).root.visible = false; void stage.study() } })
+      brought.set(p, job)
+    }
+    return job
+  }
+  const tuner = new Tuner({ dress: l => stage.dress(l), wait: () => stage.wait() }, stage.renderer.getContext(), ASK.get('quality'), () => { menu.picture(); if (ready && tuner.full) void enriching() })
+  /** The full models, one at a time and never two in a frame. */
+  const wardrobe: (() => void)[] = []
+  let rich = false
+  async function enriching(): Promise<void> {
+    if (rich) return
+    rich = true
+    const here = sim.place
+    for (const p of ['core', here, ...PLACES.filter(p => p !== here)] as Pack[]) {
+      if (p !== 'core') await bring(p)
+      // Somebody on the train goes through a tunnel. The light ones are good enough until the other side.
+      for (let i = 1; i < 6; i++) try {
+        await enrich(p, d => new Promise<void>(done => wardrobe.push(() => { d.put(t => stage.renderer.initTexture(t)); done() })), HELD && tuner.want !== 'high' ? 512 : undefined)
+        break
+      } catch { await nap(i * 4000) }
+    }
   }
 
   /** On the roof, the camera looks up the road, but never so far that it leaves the last of them out. */
@@ -166,7 +212,7 @@ async function play(): Promise<void> {
     const { place, lead } = turn(), road = board.daily(), mine = shared(true)[0]
     $('daily').hidden = TODAY || BOOTH
     $('daily').innerHTML = `${board.sign(road.place)}<span>${t('Today\'s road')}<b>${mine ? t('Beat {n}', { n: num(mine.score) }) : t('Be the first today')}</b></span><kbd>T</kbd>`
-    $('who').innerHTML = `<img alt="" src="${cards.small[lead] ?? ''}"><span>${spot(place).place}<b>${t('You are {name}, {gun}', { name: CAST[lead].name, gun: gun(lead).toLowerCase() })}</b></span>`
+    $('who').innerHTML = `<img alt="" src="${stamp(lead)}"><span>${spot(place).place}<b>${t('You are {name}, {gun}', { name: CAST[lead].name, gun: gun(lead).toLowerCase() })}</b></span>`
     $('top3').innerHTML = shared(TODAY).slice(0, 3).map(r => `<li>${board.badgeHtml(r)}</li>`).join('')
   }
 
@@ -215,10 +261,10 @@ async function play(): Promise<void> {
 
   /** A blink of paper between two places. */
   let blink = 0
-  function through(go: () => void): void {
+  function through(go: () => void, to = turn().place): void {
     if (blink) return
     $('veil').className = 'on'
-    blink = window.setTimeout(() => { go(); blink = 0; requestAnimationFrame(() => requestAnimationFrame(() => { $('veil').className = '' })) }, 230)
+    blink = window.setTimeout(async () => { await bring(to); go(); blink = 0; requestAnimationFrame(() => requestAnimationFrame(() => { $('veil').className = '' })) }, 230)
   }
   /** The third stop is the last one. */
   const done = () => sim.over === 'out' && sim.stop >= STOPS - 1
@@ -232,8 +278,8 @@ async function play(): Promise<void> {
     if (!ready) return
     sound.wake()
     if (pass) { if (!pass.held && performance.now() / 1000 - pass.at > 0.35) go() }
-    else if (demo) { if (!blink) start() }
-    else if (endAt && !chooses() && clock - endAt > 1.3) through(goesOn() ? ride : again)
+    else if (demo) { if (blink) return; if (loaded(turn().place)) start(); else through(start) }
+    else if (endAt && !chooses() && clock - endAt > 1.3) { if (goesOn()) through(ride, after(sim.place)); else through(again) }
   })
   /** Nothing to press but this: the same road as everyone else today. */
   const today = () => { if (!ready || !demo || $('daily').hidden || blink) return; sound.wake(); daily = true; through(start) }
@@ -255,7 +301,7 @@ async function play(): Promise<void> {
     if (account.claims && best) void account.post(best)
     menu.show('badges')
   }
-  const finale = new Finale($('end'), { account, face: c => cards.small[c] ?? '', tick: () => sound.tick(), nudge: () => hands.nudge(), again: () => { sound.wake(); through(again) } })
+  const finale = new Finale($('end'), { account, face: stamp, tick: () => sound.tick(), nudge: () => hands.nudge(), again: () => { sound.wake(); through(again) } })
   // On the screen that asks nothing, one button may still be worth it.
   $('end').addEventListener('click', e => { if (!finale.open && (e.target as HTMLElement).closest('[data-do=join]')) void account.join('new_badge') })
 
@@ -264,7 +310,8 @@ async function play(): Promise<void> {
     sound, account, event: EVENT,
     ready: () => ready && !blink,
     playing: () => !demo,
-    face: c => cards.small[c] ?? '',
+    face: stamp,
+    picture: { get want() { return tuner.want }, get level() { return tuner.level }, choose: (w: Want) => tuner.choose(w) },
     opened() { hands.rest(); sound.freeze(true); document.body.classList.add('paused') },
     closed(gone) {
       hands.rest() // whatever closed the menu is not a hand on the wheel
@@ -275,7 +322,7 @@ async function play(): Promise<void> {
       const p = sim.peril, left = p && !p.done ? p.warn + (p.from + p.to) / p.speed - p.t : 0
       if (p && !demo && left > 1) sound.peril(p.kind, left)
     },
-    leave() { through(() => { attract(); menu.close() }) },
+    leave() { through(() => { attract(); menu.close() }, whose(TODAY).place) },
     pair() { through(() => { start(true); menu.close() }) },
     spoke() {
       if (demo) opening()
@@ -293,7 +340,7 @@ async function play(): Promise<void> {
   addEventListener('resize', () => stage.resize())
 
   // ---------- three cards ----------
-  const cards = new Cards($('cards'), stage.renderer, i => {
+  const cards = new Cards($('cards'), i => {
     const p = sim.pick(i)
     if (p) note(perk(p).name, 1.2)
   })
@@ -316,7 +363,7 @@ async function play(): Promise<void> {
   }
   function handing(): void {
     const { cls } = sim.leader
-    $('pass').innerHTML = `<img alt="" src="${cards.face(cls)}"><p><small>${sim.team.length > 1 ? t('{n} of you left', { n: sim.team.length }) : t('The last one left')}</small><b>${t('You are {name} now', { name: CAST[cls].name })}</b><span>${t('Pass it on, or keep driving')}</span></p><i></i>`
+    $('pass').innerHTML = `<img alt="" src="${portrait(cls)}"><p><small>${sim.team.length > 1 ? t('{n} of you left', { n: sim.team.length }) : t('The last one left')}</small><b>${t('You are {name} now', { name: CAST[cls].name })}</b><span>${t('Pass it on, or keep driving')}</span></p><i></i>`
   }
   function go(): void {
     pass = null
@@ -602,7 +649,7 @@ async function play(): Promise<void> {
       setTimeout(() => { if (endAt && !demo) { hands.rest(); finale.show(end); $('hud').hidden = true } }, 1100)
       return
     }
-    const el = $('end'), on = goesOn(), next = turn(), face = (c: Cls) => `<img alt="${CAST[c].name}" src="${cards.small[c] ?? ''}">`
+    const el = $('end'), on = goesOn(), next = turn(), face = (c: Cls) => `<img alt="${CAST[c].name}" src="${stamp(c)}">`
     const line = (n: number, what: string) => n ? `<li><b>${num(n)}</b><span>${what}</span></li>` : ''
     ending = () => { el.innerHTML = `<h2>${t(last3 ? 'End of the line' : eleven ? 'All eleven made the bus' : COUNT[saved]!)}</h2>${saved + inside.length ? `<div class="crew">${sim.team.map(p => face(p.cls)).join('')}${inside.length ? `<div><span>${t(out ? 'Inside' : 'Safe on the bus')}</span>${inside.map(face).join('')}</div>` : ''}</div>` : ''}
       <div class="big">${num(run!.score)}</div>${(n => board.badgeHtml(run!, n ? t(daily ? 'Number {n} today' : 'Number {n} on the board', { n: num(n) }) : t('Not on the board')))(place().rank)}
@@ -633,13 +680,14 @@ async function play(): Promise<void> {
 
   let tilt = 0, busZ = 0
   function place(dt: number): void {
+    stage.aim()
     const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), big = new THREE.Vector3(1.5, 1.5, 1.5), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0)
     for (const p of [...sim.team, ...sim.going, ...sim.lost, ...sim.fallen]) {
       let b = people.get(p.id)
       const roof = sim.ride && p.state === 'team' ? bus.top + busMesh.position.y : 0
       if (!b) { b = new Body('person', p.cls, 0); people.set(p.id, b); klass.set(p.id, p.cls); stage.scene.add(b.root); b.root.rotation.y = p.face }
       b.root.position.set(p.x, roof || sunk(p.x, p.z), p.z)
-      b.root.visible = p.state !== 'aboard'
+      b.root.visible = p.state !== 'aboard' && !!stage.sees(p.x, p.z, b.tall, b.wide, Math.max(0, roof))
       b.root.rotation.y += angle(p.face - b.root.rotation.y) * (1 - Math.exp(-dt * 20))
       const k = Math.max(0, (kick.get(p.id) ?? 0) - dt * 9)
       kick.set(p.id, k)
@@ -658,6 +706,7 @@ async function play(): Promise<void> {
       const b = zeds.get(z.id)
       if (!b) continue
       b.root.position.set(z.x, sunk(z.x, z.z) * (isBoss(z.kind) ? 0.6 : 1), z.z)
+      b.root.visible = !!stage.sees(z.x, z.z, b.tall, b.wide)
       if (z.kind === 'skier') tread(z.id, z.x, z.z, z.face, 0.3, 0.8, true)
       else tread(z.id, z.x, z.z, z.face, isBoss(z.kind) ? 0.7 : 0.62, isBoss(z.kind) ? 4 : z.kind === 'climber' || z.kind === 'diver' ? 1.5 : 1)
       if (z.burn > 0 && Math.random() < dt * 16) fx.burn(z.x, z.z, z.kind === 'crawler' ? 0.4 : isBoss(z.kind) ? 2.4 : 1.2)
@@ -678,6 +727,7 @@ async function play(): Promise<void> {
       const e = Math.exp(-c.t * 5)
       c.body.root.position.x += c.vx * dt * e
       c.body.root.position.z += c.vz * dt * e
+      c.body.root.visible = !!stage.sees(c.body.root.position.x, c.body.root.position.z, c.body.tall, c.body.tall)
       c.body.flash.value = Math.max(0, c.body.flash.value - dt * 7)
       c.body.dead.value = Math.min(1, c.t * 1.6)
       if (c.t < 0.8) c.body.pose(dt, { speed: 0, fall: Math.min(1, c.t * 2.2), side: c.side })
@@ -863,7 +913,7 @@ async function play(): Promise<void> {
       const want = sim.over === 'dead' ? 0.75 : 0
       stage.flat += (want - stage.flat) * (1 - Math.exp(-dt * 2))
       if (sim.over === 'out' && sim.bus && clock - endAt > 0.3) sim.bus.x += sim.bus.dir * Math.min(14, (clock - endAt - 0.2) * 7) * dt
-      if (clock - endAt > (demo ? 2.5 : LINGER) && !blink && !chooses()) { if (demo) attract(); else through(attract) }
+      if (clock - endAt > (demo ? 2.5 : LINGER) && !blink && !chooses()) { through(attract, whose(TODAY).place) }
     }
     if (!demo) {
       if (clock > groanAt && sim.zeds.length && !sim.ride) { const z = sim.zeds[Math.floor(Math.random() * sim.zeds.length)]!; sound.groan(z.kind, pan(z.x, z.z), Math.max(0.25, 1 - Math.hypot(z.x - L.x, z.z - L.z) / 16)); groanAt = clock + 0.5 + Math.random() * 1.6 }
@@ -888,34 +938,26 @@ async function play(): Promise<void> {
     if (lost && clock > callAt && !sim.offer) { callAt = clock + 3.4; const far = Math.hypot(lost.x - L.x, lost.z - L.z); if (far > 4) sound.call(pan(lost.x, lost.z), far) }
   }
 
-  // ---------- keep it smooth on a weak machine ----------
-  let prev = 0, sum = 0, n = 0
-  function pace(ms: number): void {
-    if (ms > 250) return
-    sum += ms; n++
-    if (n < 90) return
-    const avg = sum / n
-    sum = n = 0
-    if (avg > 24) stage.ease()
-  }
+  let prev = 0
   function frame(now: number): void {
     requestAnimationFrame(frame)
     const ms = prev ? now - prev : 16
     prev = now
-    pace(ms)
-    const dt = Math.min(0.1, ms / 1000)
+    tuner.before()
+    const dt = Math.min(0.1, ms / 1000), from = performance.now(), dress = tuner.full && wardrobe.shift()
+    if (dress) { dress(); tuner.skip() }
     advance(dt)
     stage.render(sim.t, dt)
+    tuner.after(ms, from)
     hear(dt)
   }
 
   // Everything that would stutter the first time it shows up shows up once, before anyone is looking.
   // A little at a time, so the page keeps answering while it happens.
-  for (const c of LEADS) { cards.face(c); await new Promise(go => setTimeout(go)) }
-  board.keepFaces(cards.small)
+  await bring(first)
   stage.ready(['walker1', 'walker2', 'walker3', ...LEADS.map(c => CAST[c].body), ...LEADS.map(c => CAST[c].hold.gun).filter(g => g !== null)])
   attract()
-  const warm = (['heap', 'hull', 'snowball', 'bloat', 'skier', 'person'] as const).map((k, i) => { const b = new Body(k, k === 'person' ? 'fists' : 'pistol', i); b.root.position.set(i * 3, 0, 3); stage.scene.add(b.root); return b })
+  const early = [...OWN[first], 'bloat', 'person'].map((k, i) => warm(k as Body['kind'], i))
   busMesh.visible = campMesh.visible = crate.visible = true
   storm.warm()
   storm.peek(true)
@@ -923,14 +965,16 @@ async function play(): Promise<void> {
   stage.render(0, 0)
   storm.peek(false)
   storm.clear()
-  for (const b of warm) b.root.visible = false // kept, so their shaders stay
+  for (const b of early) b.root.visible = false // kept, so their shaders stay
   ready = true
   void account.start()
+  tuner.begin()
   requestAnimationFrame(frame)
+  void (async () => { for (const p of PLACES) await bring(p); fetchFaces(LEADS); if (tuner.full) void enriching() })()
 
   // For checking the game by hand: jump ahead, with or without the autopilot, and look at the frame.
   Object.assign(window, { r9: {
-    stage, fx, storm, sound, people, zeds, VIEW, hands, handOver, menu, account, finale, book, get run() { return run }, get sim() { return sim }, start, ride, attract, cards,
+    stage, tuner, wardrobe, fx, storm, sound, people, zeds, VIEW, hands, handOver, menu, account, finale, book, get run() { return run }, get sim() { return sim }, start, ride, attract, cards,
     freeze(on = true) { frozen = on },
     /** One frame by hand, for a page nobody is looking at. */
     tick(dt: number) { advance(dt); stage.render(sim.t, dt); hear(dt) },

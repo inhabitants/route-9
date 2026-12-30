@@ -6,13 +6,15 @@ import { AIR, GROUND, groundMaterial, paintMaterial, SKY, TEAM, WHO } from './lo
 import { chunkAt, chunkOf, type Chunk } from './map'
 import { type Place, PLACES } from './places'
 import { model, type ModelName, texture } from './models'
-import { chunkGeometry, Scenery } from './props'
+import { chunkGeometry, type Eye, Scenery } from './props'
+import { type Look, RUNGS } from './quality'
 
 const AZ = 0.52, EL = 0.70 // an uneven, three-quarter view: 30 degrees one way, 60 the other
 const LENS = 24 // a long lens: nearly a map, but near things still pass faster than far ones
 export const SUN = AZ + 2.05 // ahead and to one side: everyone gets a bright edge and a long shadow towards you
 export const VIEW = { height: 12.8, minWidth: 11 }
 
+const FRUSTUM = new THREE.Frustum(), MAT = new THREE.Matrix4()
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const ease = (v: number) => { const k = clamp01(v); return k * k * (3 - 2 * k) }
@@ -51,34 +53,39 @@ export class Stage {
   readonly flashes: THREE.PointLight[] = []
   private ground: THREE.Mesh
   private grass = new Grass()
-  private scenery = new Scenery()
+  readonly scenery = new Scenery()
   private chunks = new Map<string, { c: Chunk; mesh: THREE.Mesh | null }>()
   private chunkMat = paintMaterial()
   private motes: THREE.Points
   readonly glass = new Glass()
-  /** How many rows of pixels get drawn; a weak machine draws fewer. */
-  lines = 1080
+  /** How much gets drawn. The first picture is always a light one. */
+  look: Look = RUNGS[2]!
   shake = 0
   hurt = 0
   flat = 0
   w = 1
   h = 1
   private far = 32
-  private place: Place = 'meadow'
+  private place!: Place
+  private frames = 0
+  /** The four sides of the picture, and where the camera stood when they were last used to leave things out. */
+  private sides = Array.from({ length: 4 }, () => new THREE.Plane())
+  private sifted = { x: NaN, z: NaN, wide: 0 }
+  /** Towards the sun. */
+  private rays = new THREE.Vector3(0, 1, 0)
 
-  constructor(readonly canvas: HTMLCanvasElement) {
+  constructor(readonly canvas: HTMLCanvasElement, place: Place) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.renderer.info.autoReset = false
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.renderer.shadowMap.autoUpdate = false
     this.renderer.toneMapping = THREE.NoToneMapping
     const s = this.sun
     s.castShadow = true
-    s.shadow.mapSize.set(2048, 2048)
     Object.assign(s.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 140 })
     s.shadow.bias = -0.0005
     s.shadow.normalBias = 0.035
-    s.shadow.radius = 2.5
     this.fill.position.copy(this.back).setY(0.45)
     this.scene.add(s, s.target, this.hemi, this.fill)
     for (let i = 0; i < 3; i++) { const p = new THREE.PointLight(0xffffff, 0, 9, 1.4); this.flashes.push(p); this.scene.add(p) }
@@ -87,8 +94,8 @@ export class Stage {
     this.ground.frustumCulled = false
     this.motes = motes()
     this.scene.add(this.ground, this.grass.group, this.scenery.group, this.motes)
-    this.go('meadow')
-    this.resize()
+    this.go(place)
+    this.dress(this.look)
   }
 
   /** Another stop on the road: another sky, another ground, and nothing left of the last one. */
@@ -102,6 +109,7 @@ export class Stage {
     MOTES.uSnow.value = p === 'snow' ? 1 : 0
     for (const m of this.chunks.values()) if (m.mesh) { m.mesh.removeFromParent(); m.mesh.geometry.dispose() }
     this.chunks.clear()
+    this.sifted.x = NaN
   }
 
   /** Send the pictures of whoever is about to show up to the graphics card now, not in the middle of a fight. */
@@ -109,40 +117,62 @@ export class Stage {
 
   /** Let the graphics card read every shader on its own time. Left to the first frame, they hold the page for seconds. */
   async study(): Promise<void> {
-    this.light(0)
-    this.world()
     this.renderer.setRenderTarget(this.glass.scenery) // the shaders differ by where they draw
     const done = this.renderer.compileAsync(this.scene, this.camera)
     this.renderer.setRenderTarget(null)
     await done
   }
 
-  /** A weak machine draws fewer pixels and grows less grass. False when there is nothing left to give up. */
-  ease(): boolean {
-    if (this.lines <= 480) return false
-    this.lines -= 150
-    this.grass.thin(Math.max(0.25, (this.lines - 330) / 750))
+  /** More to draw, or less. Nothing here makes the graphics card read a shader again, so it can happen in the middle of a fight. */
+  dress(look: Look): void {
+    this.look = look
+    const s = this.sun.shadow
+    if (s.mapSize.x !== look.shadow) { s.mapSize.set(look.shadow, look.shadow); s.map?.dispose(); s.map = null }
+    s.radius = 2.5 * look.shadow / 2048
+    s.intensity = look.every ? 1 : 0
+    this.renderer.shadowMap.needsUpdate = true
+    this.grass.thin(look.grass)
+    this.motes.visible = look.motes
+    this.sifted.x = NaN
     this.resize()
-    return true
   }
+
+  /** Hold everything until the graphics card has really finished. Only for measuring: it costs a frame. */
+  wait(): void { const gl = this.renderer.getContext(); this.renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)) }
+
+  /** Is this in the picture (2), only its shadow (1), or neither (0). `spare`: metres of doubt. */
+  sees(x: number, z: number, high: number, wide: number, y = 0, spare = 0.8): 0 | 1 | 2 {
+    // A ball around it, and a smaller one where the tip of its shadow lands.
+    const mid = high / 2, r = Math.hypot(mid, wide) + spare, far = (high + y) / Math.max(0.2, this.rays.y), tx = x - this.rays.x * far, tz = z - this.rays.z * far, tip = wide + spare
+    let seen = true
+    for (const { normal: n, constant: c } of this.sides) {
+      const a = n.x * x + n.y * (y + mid) + n.z * z + c + r
+      if (a >= 0) continue
+      seen = false
+      if (n.x * tx + n.z * tz + c + tip < 0) return 0
+    }
+    return seen ? 2 : 1
+  }
+  private readonly eyes: Eye = (x, z, high, wide) => this.sees(x, z, high, wide, 0, 2)
 
   resize(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 3), W = Math.max(1, innerWidth * dpr), H = Math.max(1, innerHeight * dpr)
     const aspect = W / H, high = Math.max(VIEW.height, VIEW.minWidth / aspect)
     // Taller screens see more ground, so they get more rows. Never more than the screen has.
-    const k = Math.min(1, this.lines * high / VIEW.height / H)
+    const k = Math.min(1, this.look.lines * high / VIEW.height / H)
     this.w = Math.round(W * k)
     this.h = Math.round(H * k)
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(this.w, this.h, false)
     this.canvas.style.width = `${innerWidth}px`
     this.canvas.style.height = `${innerHeight}px`
-    this.glass.resize(this.w, this.h)
+    this.glass.resize(this.w, this.h, this.look.samples)
     this.far = high / 2 / Math.tan(LENS / 2 * Math.PI / 180)
     this.camera.aspect = aspect
     this.camera.far = this.far + 150
     this.camera.updateProjectionMatrix()
     AIR.uFar.value = this.far
+    this.sifted.x = NaN
   }
 
   /** Screen direction (x right, y up) to ground direction. */
@@ -187,10 +217,10 @@ export class Stage {
     const el = skyAt(t, this.sun, this.hemi, this.place)
     const dx = Math.sin(SUN) * Math.cos(el), dy = Math.sin(el), dz = Math.cos(SUN) * Math.cos(el)
     // Steps of whole shadow texels, or the shadows would crawl as the camera moves.
-    const q = 48 / 2048 * 4, cx = Math.round(this.eye.x / q) * q, cz = Math.round(this.eye.z / q) * q
+    const q = 48 / this.look.shadow * 4, cx = Math.round(this.eye.x / q) * q, cz = Math.round(this.eye.z / q) * q
     this.sun.target.position.set(cx, 0, cz)
     this.sun.position.set(cx + dx * 70, dy * 70, cz + dz * 70)
-    AIR.uSunView.value.set(dx, dy, dz)
+    AIR.uSunView.value.copy(this.rays.set(dx, dy, dz))
   }
 
   private world(): void {
@@ -209,18 +239,40 @@ export class Stage {
     if (!news) return
     for (const [key, m] of this.chunks) if (!seen.has(key)) { if (m.mesh) { m.mesh.removeFromParent(); m.mesh.geometry.dispose() } this.chunks.delete(key) }
     this.scenery.show([...this.chunks.values()].map(m => m.c))
+    this.sifted.x = NaN
+  }
+
+  /** Stand where the camera is about to stand, without the shaking: whoever asks what is in the picture asks about now. */
+  aim(): void {
+    AIR.uFar.value = this.far * this.wide
+    this.camera.position.copy(this.eye).addScaledVector(this.back, this.far * this.wide)
+    this.camera.up.set(0, 1, 0)
+    this.camera.lookAt(this.eye)
+    this.camera.updateMatrixWorld()
+    const f = FRUSTUM.setFromProjectionMatrix(MAT.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse))
+    for (let i = 0; i < 4; i++) this.sides[i]!.copy(f.planes[i]!)
+  }
+
+  /** What is out of the picture is not worth drawing. Looked at again every metre, with two to spare. */
+  private sift(): void {
+    const { x, z } = this.eye, w = this.sifted
+    if (Math.hypot(x - w.x, z - w.z) < 1 && Math.abs(this.wide - w.wide) < 0.03) return
+    this.sifted = { x, z, wide: this.wide }
+    this.scenery.sift(this.eyes)
+    if (this.grass.group.visible) this.grass.sift(x, z, (a, b) => { for (const { normal: n, constant: c } of this.sides) if (n.x * a + n.z * b + c < -2.4) return false; return true })
   }
 
   render(t: number, dt: number): void {
     this.light(t)
     this.world()
+    this.aim()
+    this.sift()
+    if (this.look.every && this.frames++ % this.look.every === 0) this.renderer.shadowMap.needsUpdate = true
     this.shake = Math.max(0, this.shake - dt * 2.6)
     this.hurt = Math.max(0, this.hurt - dt * 1.6)
     const now = performance.now() / 1000, sh = this.shake * this.shake * 0.5, up = new THREE.Vector3().crossVectors(this.back, this.right)
     const at = this.eye.clone().addScaledVector(this.right, Math.sin(now * 61) * sh).addScaledVector(up, Math.cos(now * 47) * sh)
-    AIR.uFar.value = this.far * this.wide
     this.camera.position.copy(at).addScaledVector(this.back, this.far * this.wide)
-    this.camera.up.set(0, 1, 0)
     this.camera.lookAt(at)
     this.camera.updateMatrixWorld()
     AIR.uSunView.value.transformDirection(this.camera.matrixWorldInverse)
