@@ -205,9 +205,9 @@ Bots at the end of the day (24 runs each):
 |---|---|---|
 | 1, `4d58f00` | The rules for two, and two bots on one squad | Alone, identical in 23 of 23 groups. Six faults. Whoever waited for a place lost it after 6 seconds. One person going from WASD to the arrows stopped dead. The 8 metre limit could pull somebody 5 m in one frame. A bite did not shake the screen. A bot that crashed still counted as a pass. Nothing proved that two people had really played |
 | 2, `62a3a19` | The check in plain Node instead of a shell script, and the fixes | The numbers passed because the bots now went to the bus earlier, only when two were playing. Without that, the good one was 6.2 points below playing alone. The limit still pulled up to 2.7 m, and in 10 of 720 runs a driver had nobody to drive, for up to 39 seconds |
-| 3, `3288671` | The bots back as they were, the crowd tuned instead, and the rest | Passed: 1,260 runs, 540 of them with seeds Junie had not used |
+| 3, `3288671` | The bots back as they were, the rules fixed, and the crowd at the same size after trying others | Passed: 1,260 runs, 540 of them with seeds Junie had not used |
 
-- **Caught by Junie itself:** an early version passed its own check while player two was thrown out in the same frame, in 11 of 12 runs.
+- **Caught by Junie itself,** in round 2: a run stopped because a seat was driving somebody outside the squad. People on the bus stay on the team list until everybody is in, and the code that frees a seat could hand the controls to one of them.
 - **Where the review was wrong:** the first one said to leave the size of the crowd alone, because of a number measured on another version. That left Junie with nothing to tune but the bots. The second review takes it back.
 - **WebStorm's inspections** showed no error in the files that changed.
 - **What was slow:** Junie asked for permission at almost every command, until the safe ones went on a list. The controls and the screen were planned for Junie too. After three rounds the person directing preferred to do them in Claude Code.
