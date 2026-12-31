@@ -675,16 +675,21 @@ async function play(first: Place): Promise<void> {
   // ---------- one frame ----------
   /** How far somebody's feet are under the water. */
   const sunk = (x: number, z: number) => sim.place === 'shore' ? -Math.max(0, Math.min(0.55, depth(x, z) * 0.3)) : 0
-  /** Footprints on sand and snow, splashes in the sea. */
-  function tread(id: number, x: number, z: number, face: number, stride: number, size: number, both = false): void {
+  /** Footprints on sand and snow, splashes in the sea: one where every foot came down, or every so often for whoever has no feet to look at. */
+  function tread(b: Body, id: number, x: number, z: number, face: number, stride: number, size: number, both = false): void {
+    if (b.landed) { for (const f of b.landed) trace(f.x, f.z, f.face, 0, size); return }
     let s = steps.get(id)
     if (!s) { s = { x, z, side: 1 }; steps.set(id, s) }
     if (sim.place === 'meadow' || Math.hypot(x - s.x, z - s.z) < stride) return
     s.x = x; s.z = z; s.side = -s.side
+    trace(x, z, face, both ? 1.5 : s.side, size)
+    if (both) trace(x, z, face, -1.5, size)
+  }
+  function trace(x: number, z: number, face: number, side: number, size: number): void {
+    if (sim.place === 'meadow') return
     if (sim.place === 'shore' && depth(x, z) > 0.15) { fx.splash(x, z, size > 1.5 ? 3 : 1); if (!demo && Math.random() < 0.3) sound.splash(pan(x, z)); return }
     if (Math.abs(z - Math.round(z / 80) * 80) < (sim.place === 'snow' ? 3.4 : 4.6)) return // asphalt remembers nobody
-    fx.print(x, z, face, both ? 1.5 : s.side, size)
-    if (both) fx.print(x, z, face, -1.5, size)
+    fx.print(x, z, face, side, size)
   }
 
   let tilt = 0, busZ = 0
@@ -706,7 +711,7 @@ async function play(first: Place): Promise<void> {
       const jet = jets.get(p.id)
       if (jet && (jet.t -= dt) > 0 && p.state === 'team') { b.muzzle(mouth); fx.flame(mouth, b.root.rotation.y, jet.range, dt) }
       if (roof) continue
-      if (p.state === 'team') tread(p.id, p.x, p.z, p.face, 0.62, 1)
+      if (p.state === 'team') tread(b, p.id, p.x, p.z, p.face, 0.62, 1)
       if (p.state === 'team' && Math.hypot(p.vx, p.vz) > 2 && depth(p.x, p.z) < 0 && Math.random() < dt * 5) fx.dust(p.x, p.z)
     }
     const known = new Set([...sim.team, ...sim.going, ...sim.lost, ...sim.fallen].map(p => p.id))
@@ -716,8 +721,6 @@ async function play(first: Place): Promise<void> {
       if (!b) continue
       b.root.position.set(z.x, sunk(z.x, z.z) * (isBoss(z.kind) ? 0.6 : 1), z.z)
       b.root.visible = !!stage.sees(z.x, z.z, b.tall, b.wide)
-      if (z.kind === 'skier') tread(z.id, z.x, z.z, z.face, 0.3, 0.8, true)
-      else tread(z.id, z.x, z.z, z.face, isBoss(z.kind) ? 0.7 : 0.62, isBoss(z.kind) ? 4 : z.kind === 'climber' || z.kind === 'diver' ? 1.5 : 1)
       if (z.burn > 0 && Math.random() < dt * 16) fx.burn(z.x, z.z, z.kind === 'crawler' ? 0.4 : isBoss(z.kind) ? 2.4 : 1.2)
       if (z.dash > 0 && Math.random() < dt * 40) fx.dust(z.x, z.z)
       b.root.rotation.y = z.kind === 'snowball' && Math.hypot(z.vx, z.vz) > 0.4 ? Math.atan2(z.vx, z.vz) : z.face
@@ -725,6 +728,8 @@ async function play(first: Place): Promise<void> {
       const up1 = z.named === 'waits' ? 1 : Math.max(0, (rise.get(z.id) ?? 0) - dt * 1.3)
       rise.set(z.id, up1)
       b.pose(dt, { speed: Math.hypot(z.vx, z.vz), swing: strike(z, dt), fall: up1, stuck: z.sewn ? Math.min(1, z.sewn * 12) : 0 })
+      if (z.kind === 'skier') tread(b, z.id, z.x, z.z, z.face, 0.3, 0.8, true)
+      else tread(b, z.id, z.x, z.z, z.face, isBoss(z.kind) ? 0.7 : 0.62, isBoss(z.kind) ? 4 : z.kind === 'climber' || z.kind === 'diver' ? 1.5 : 1)
     }
     // What Aria's needles hold, and whoever has just got loose or stopped needing it.
     const held = sim.zeds.filter(z => z.sewn > 0)

@@ -373,3 +373,18 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **What went wrong on the way:** the first comparison found the grass lighter. Drawn in one go, the back of a blade had lost its shade. It has it again. And the first timing promised four times less work. It drew as fast as it could, which no game does. Timed one frame at a time, like a screen asks for them, it is about a third less.
 
 **Asked whether to publish it** before anybody had opened it on a weak laptop, the person directing said yes: that way the link can be opened on one. This went out as 1.5.0.
+
+## 31 December 2026: the feet stay where they come down
+
+- **Where:** Claude Code (Claude Opus 5.6).
+- **What the person directing said:** there are proper words for how a body moves, and we get this wrong in almost all our games. Route 9 first.
+- **They were right:** measured in a running game, the foot on the ground slid 1.6 to 2 metres for every metre a person moved forward, and up to 2.7 sideways or backwards. The legs only ever knew how to run ahead, and people here spend about half their time moving sideways or backwards, shooting at something else.
+- **Now the foot decides** (`src/legs.ts`). It comes down, stays, and the hip, the knee and the ankle are worked out from there. The hips turn to where the feet are going while the shoulders stay with the gun. Backwards, the tip of the shoe comes first and the heel last.
+- **Everybody got ankles.** The foot was stuck to the shin in every model. It is cut loose while the model is read, so no file changed.
+- **Footprints** on sand and snow are left where a foot comes down, not every 62 centimetres.
+- **In the same three matches:** a foot that is down is within 2 millimetres of its place in 92 to 96 of every 100 frames. By the first measure, which also counts feet about to land, people went from 164-198% to 8-16% ahead, 214-268% to 10-21% sideways and 270-298% to 10-22% backwards. The walking dead, from 69-91% to 1-3%.
+- **What went wrong on the way:** the first version had no ankles, and people stopped with their knees bent, on the tips of their toes. The second had the leg arrive too early, snap straight in the air and fold when it touched the ground. Runners pull the foot back before it lands, and run a little lower than they stand. So do these now.
+- **What it costs:** about 0.7 ms more in a frame for the processor, with forty bodies, on a desktop.
+- **Checked** in three whole matches up to the bus, the ride on the roof, and falling, cowering and being sewn to the ground. The bots play as before.
+
+**Not known yet:** what those 0.7 ms are on an old phone. When somebody turns right around at full speed, the knee still moves faster than it did.

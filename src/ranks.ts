@@ -3,8 +3,8 @@ import * as THREE from 'three'
 import { type BodyLook, folkMaterial, folkShadow } from './look'
 import { copy, type ModelName } from './models'
 
-/** What a row holds, four numbers at a time: eleven bones, the ground it stands on, and how it looks. */
-const BONES = 11, STAND = BONES * 3, LOOK = STAND + 3, WIDE = LOOK + 3
+/** What a row holds, four numbers at a time: thirteen bones, the ground it stands on, and how it looks. */
+const BONES = 13, STAND = BONES * 3, LOOK = STAND + 3, WIDE = LOOK + 3
 /** More than have ever been in one picture: the team, whoever comes for them, and the fallen. */
 const MOST = 96
 

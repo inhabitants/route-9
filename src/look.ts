@@ -166,7 +166,7 @@ vec4 folk(int i){ return texelFetch(tFolk,ivec2(i,int(who)),0); }
 mat4 lines(int i){ return transpose(mat4(folk(i),folk(i+1),folk(i+2),vec4(0.,0.,0.,1.))); }
 `
 const inRanks = (vertex: string, look = ''): string => vertex
-  .replace('#include <skinbase_vertex>', `mat4 stand=lines(33), skin=lines(int(skinIndex.x)*3)*skinWeight.x+lines(int(skinIndex.y)*3)*skinWeight.y+lines(int(skinIndex.z)*3)*skinWeight.z+lines(int(skinIndex.w)*3)*skinWeight.w;\n${look}`)
+  .replace('#include <skinbase_vertex>', `mat4 stand=lines(39), skin=lines(int(skinIndex.x)*3)*skinWeight.x+lines(int(skinIndex.y)*3)*skinWeight.y+lines(int(skinIndex.z)*3)*skinWeight.z+lines(int(skinIndex.w)*3)*skinWeight.w;\n${look}`)
   .replace('#include <skinnormal_vertex>', 'objectNormal=mat3(stand)*(mat3(skin)*objectNormal);')
   .replace('#include <skinning_vertex>', 'transformed=(stand*vec4((skin*vec4(transformed,1.)).xyz,1.)).xyz;')
 type Folk = Record<'tFolk', THREE.IUniform>
@@ -179,7 +179,7 @@ export function folkMaterial(name: ModelName, uniforms: Folk): THREE.MeshStandar
     ...FLESH,
   })
   const was = m.onBeforeCompile
-  m.onBeforeCompile = (sh: Shader, r: THREE.WebGLRenderer) => { was(sh, r); sh.vertexShader = inRanks(sh.vertexShader, 'vLook=folk(36); vShirt=folk(37).xyz; uSway=folk(38);') }
+  m.onBeforeCompile = (sh: Shader, r: THREE.WebGLRenderer) => { was(sh, r); sh.vertexShader = inRanks(sh.vertexShader, 'vLook=folk(42); vShirt=folk(43).xyz; uSway=folk(44);') }
   return m
 }
 export function folkShadow(uniforms: Folk): THREE.MeshDepthMaterial {

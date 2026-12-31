@@ -60,12 +60,27 @@ function unpack(b: Uint8Array, h: Fixed, n: number, corners: number, at: number,
   if (h.j) {
     g.setAttribute('skinIndex', new THREE.BufferAttribute(plain(new Uint8Array(n * 4), 4, 4), 4))
     g.setAttribute('skinWeight', new THREE.BufferAttribute(plain(new Uint8Array(n * 4), 4, 4), 4, true))
+    ankles(g, h.j)
   }
   const ix = new Uint16Array(corners)
   for (let k = 0, next = 0; k < corners; k++) { const back = b[at + k]! | b[at + corners + k]! << 8; ix[k] = next - back; if (!back) next++ }
   g.setIndex(new THREE.BufferAttribute(ix, 1))
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e3)
   return g
+}
+/** The bodies were made in eleven pieces, with the foot stuck to the shin. Whatever is under the ankle becomes a piece of its own: 11 on the left, 12 on the right. */
+function ankles(g: THREE.BufferGeometry, j: V3[]): void {
+  const p = g.getAttribute('position'), bone = g.getAttribute('skinIndex').array, much = g.getAttribute('skinWeight').array
+  for (let i = 0; i < p.count; i++) for (let c = i * 4; c < i * 4 + 4; c++) {
+    const right = bone[c] === 10
+    if (!much[c] || !(right || bone[c] === 8)) continue
+    // Two fingers of skin around the ankle go half with one and half with the other.
+    const x = Math.min(1, Math.max(0, (j[right ? 14 : 11]![1] + 0.04 - p.getY(i)) / 0.06)), part = Math.round(much[c]! * x * x * (3 - 2 * x))
+    if (!part) continue
+    const free = [0, 1, 2, 3].map(k => i * 4 + k).find(k => !much[k]), foot = right ? 12 : 11
+    if (part === much[c] || free === undefined) { if (part * 2 >= much[c]!) bone[c] = foot } else { bone[free] = foot; much[free] = part; much[c]! -= part }
+    break
+  }
 }
 const unzip = async (b: Uint8Array<ArrayBuffer>): Promise<Uint8Array> => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
 /** `cap`: no wider than this. A telephone has the pixels of a stamp and the memory of one too. */
