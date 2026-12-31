@@ -396,3 +396,5 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Leaving counts.** Until now a trip only went in when somebody fell, finished, or left through the menu after a stop. Now the page tells the game server how far they are every five seconds. If the page closes, or goes a minute and a half without a point, the server puts the trip on the board. Whoever comes back and does better moves their line up. Without Patch, the browser keeps the same notes for itself.
 - **What went wrong on the way:** the first version passed its check and did nothing on Patch. A room that closes with the last one out never tells anybody that they left. Now it waits three minutes.
 - **Checked** against Patch's sandbox: closing the page, standing still and then coming back, and leaving through the menu. On a computer, and on a phone's screen upright and on its side.
+
+**Asked whether to publish it,** together with the feet, the person directing said yes, everywhere. This went out as 1.6.0.
