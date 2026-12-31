@@ -129,13 +129,13 @@ export class Finale {
     return `<div class="trip">
         <h2>${t('End of the line')}</h2>
         <div class="big">${num(run.score)}</div>
-        ${badgeHtml(run, b.rank ? t(run.day ? 'Number {n} today' : 'Number {n} on the board', { n: num(b.rank) }) : t('Not on the board'))}
+        ${badgeHtml(run, b.rank ? t('Number {n} on the board', { n: num(b.rank) }) : t('Not on the board'))}
         ${roadHtml(run.road)}
         <div class="crew all">${all}</div>
         ${newHtml(earned)}
       </div>
       <div class="next">
-        <div class="records"><h3>${t(run.day ? 'Today\'s road' : 'How far everybody got')}${shared ? '' : `<small>${t('On this browser')}</small>`}</h3>${rowsHtml(b.rows, face, 5, b.me)}</div>
+        <div class="records"><h3>${t('How far everybody got')}${shared ? '' : `<small>${t('On this browser')}</small>`}</h3>${rowsHtml(b.rows, face, 5, b.me)}</div>
         <button data-do="again" class="main">${t('Play again')}</button>
         ${account.open && !account.known ? `<button data-do="join">${t('Sign in to keep your badges')}</button>` : ''}
         ${account.open ? `<button data-do="wish">${t(this.wish === 'sent' ? 'Got it. Thank you!' : 'What do you want in the game?')}</button>` : ''}

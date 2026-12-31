@@ -213,23 +213,43 @@ async function play(first: Place): Promise<void> {
   }
   /** What the opening screen says about the trip behind it. */
   function opening(): void {
-    const { place, lead } = turn(), road = board.daily(), mine = shared(true)[0]
+    const { place, lead } = turn(), road = board.daily()
     $('daily').hidden = TODAY || BOOTH
-    $('daily').innerHTML = `${board.sign(road.place)}<span>${t('Today\'s road')}<b>${mine ? t('Beat {n}', { n: num(mine.score) }) : t('Be the first today')}</b></span><kbd>T</kbd>`
+    $('daily').innerHTML = `${board.sign(road.place)}<span><b>${t('Today\'s road')}</b>${t('The same for everyone, until midnight')}</span><kbd>T</kbd>`
     $('who').innerHTML = `<img alt="" src="${stamp(lead)}"><span>${spot(place).place}<b>${t('You are {name}, {gun}', { name: CAST[lead].name, gun: gun(lead).toLowerCase() })}</b></span>`
-    $('top3').innerHTML = shared(TODAY).slice(0, 3).map(r => `<li>${board.badgeHtml(r)}</li>`).join('')
+    $('top3').innerHTML = shared().slice(0, 3).map(r => `<li>${board.badgeHtml(r)}</li>`).join('')
   }
 
   /** Everybody's board where there is one, and this browser's where there is not. */
-  const shared = (today: boolean): board.Line[] => (EVENT ? null : today ? account.today : account.world) ?? (today ? board.topToday() : board.top())
+  const shared = (): board.Line[] => (EVENT ? null : account.world) ?? board.top()
+  /** The trip as it stands: the stops behind them, and the one they are at, which no bus has taken them from yet. */
+  function sofar(): board.Run | null {
+    if (demo || !run) return null
+    if (endAt || sim.over !== 'no' || sim.score <= run.score) return run.road.length ? run : null
+    return { ...run, score: sim.score, at: Date.now(), road: [...run.road, { place: sim.place, score: sim.score - sim.before, out: false }], ...(paired >= PAIR || sim.guest ? { duo: true } : {}) }
+  }
+  /** Whoever closes the page does not say so first. What they have by now is written down every few seconds, and when they look away. */
+  let noted = ''
+  function jot(): void {
+    const trip = sofar(), now = trip && `${trip.id} ${trip.score}`
+    if (!trip || settled === trip.id || noted === now) return
+    noted = now!
+    board.keep(trip)
+    if (!EVENT) void account.going(trip)
+  }
+  setInterval(jot, 5000)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) jot() })
+  addEventListener('pagehide', jot)
   /** A trip is over, or left half way: it goes on everybody's board, once. */
   let settled = ''
   function settle(): void {
-    if (EVENT || !run?.road.length || settled === run.id) return
-    settled = run.id
-    const end = run.road[run.road.length - 1]!
-    account.track('trip_ended', { stops: run.road.length, finished: end.out && run.road.length === STOPS, score: run.score, lead: run.lead, two: !!run.duo, today: !!run.day })
-    void account.post(run)
+    const trip = sofar()
+    if (!trip || settled === trip.id) return
+    settled = trip.id
+    if (trip !== run) board.keep(trip)
+    if (EVENT) return
+    account.track('trip_ended', { stops: run!.road.length, finished: trip.road[trip.road.length - 1]!.out && trip.road.length === STOPS, score: trip.score, lead: trip.lead, two: !!trip.duo, today: !!trip.day })
+    void account.post(trip)
     void account.sync()
   }
 
@@ -238,8 +258,8 @@ async function play(first: Place): Promise<void> {
     settle()
     const { place, lead } = turn()
     if (!daily) board.nextTurn()
-    name = account.name || board.newName([...account.world ?? [], ...account.today ?? []])
-    beat = shared(daily)[0]?.score ?? 0
+    name = account.name || board.newName(account.world ?? [])
+    beat = shared()[0]?.score ?? 0
     run = { id: `${Date.now()}`, name, score: 0, saved: 0, t: 0, at: Date.now(), road: [], lead, streak: 0, ...(daily ? { day: board.daily().day } : {}) }
     const how = trip(place, lead, null, daily ? board.daily().seed : null)
     if (two) hands.pair(); else hands.clear()
@@ -291,7 +311,7 @@ async function play(first: Place): Promise<void> {
   addEventListener('keydown', e => { if (e.code === 'KeyM') { sound.toggle(); menu.levels() } if (e.code === 'KeyT') today() })
 
   // ---------- who is playing ----------
-  const account = new Account(() => board.daily().day, () => {
+  const account = new Account(() => {
     if (demo) { if (ready) opening() } else if (endAt) ending?.()
     menu.fresh()
     welcome()
@@ -641,7 +661,7 @@ async function play(first: Place): Promise<void> {
     run.saved = out ? sim.fresh : 0
     const last3 = done()
     if (paired >= PAIR || sim.guest) run.duo = true
-    const { rank, record } = board.save(run, sim.kills), day = daily ? board.saveToday(run) : 0
+    const { rank, record } = board.save(run, sim.kills)
     // Whoever falls stays. Whoever was here before them only leaves once they have been laid to rest.
     if (!daily) board.setCamp(sim.place, out ? (sim.rested === false ? last : null) : { name, n: Math.max(1, sim.rescued), lead: sim.leader.cls })
     if (out) sound.win()
@@ -651,7 +671,7 @@ async function play(first: Place): Promise<void> {
       full: saved === RULES.teamMax ? 1 : 0, all: out && eleven ? 1 : 0, duo: last3 && run.duo ? 1 : 0, streak: sim.best, best: run.score, days: out && run.day ? [run.day] : [], leads: run.road.length === 1 ? [run.lead] : [], name: run.name,
     })
     if (last3 || !out) settle()
-    const place = () => { const rows = shared(!!run!.day), mine = rows.some(r => r.id === run!.id); return { rows, me: mine ? run!.id : account.me, rank: mine ? rows.findIndex(r => r.id === run!.id) + 1 : account.world ? account.rank(rows, run!.score) : run!.day ? day : rank } }
+    const place = () => { const rows = shared(), mine = rows.some(r => r.id === run!.id); return { rows, me: mine ? run!.id : account.me, rank: mine ? rows.findIndex(r => r.id === run!.id) + 1 : account.world ? account.rank(rows, run!.score) : rank } }
     if (chooses()) {
       const crew = [...sim.team.map(p => p.cls), ...inside], end = { run, crew, rows: place, earned }
       ending = () => finale.again()
@@ -661,7 +681,7 @@ async function play(first: Place): Promise<void> {
     const el = $('end'), on = goesOn(), next = turn(), face = (c: Cls) => `<img alt="${CAST[c].name}" src="${stamp(c)}">`
     const line = (n: number, what: string) => n ? `<li><b>${num(n)}</b><span>${what}</span></li>` : ''
     ending = () => { el.innerHTML = `<h2>${t(last3 ? 'End of the line' : eleven ? 'All eleven made the bus' : COUNT[saved]!)}</h2>${saved + inside.length ? `<div class="crew">${sim.team.map(p => face(p.cls)).join('')}${inside.length ? `<div><span>${t(out ? 'Inside' : 'Safe on the bus')}</span>${inside.map(face).join('')}</div>` : ''}</div>` : ''}
-      <div class="big">${num(run!.score)}</div>${(n => board.badgeHtml(run!, n ? t(daily ? 'Number {n} today' : 'Number {n} on the board', { n: num(n) }) : t('Not on the board')))(place().rank)}
+      <div class="big">${num(run!.score)}</div>${(n => board.badgeHtml(run!, n ? t('Number {n} on the board', { n: num(n) }) : t('Not on the board')))(place().rank)}
       ${board.roadHtml(run!.road, on ? ahead() : [])}
       ${book.newHtml(earned)}${earned.length && account.open && !account.known ? `<button data-do="join">${t('Sign in to keep your badges')}</button>` : ''}
       ${record ? `<p class="record">${t('Best ever at {the}', spot(sim.place))}</p>` : ''}
@@ -855,7 +875,7 @@ async function play(first: Place): Promise<void> {
   function hud(dt: number): void {
     if (demo) return
     write($('score'), num(sim.score))
-    if (beat && sim.score > beat && !endAt) { beat = 0; say(t(daily ? 'Today\'s road' : 'On this board'), t('Nobody has scored more'), 2.4); sound.pick() }
+    if (beat && sim.score > beat && !endAt) { beat = 0; say(t('On this board'), t('Nobody has scored more'), 2.4); sound.pick() }
     paidT -= dt
     const ch = sim.chain, box = $('chain')
     if (ch.n >= 3) {

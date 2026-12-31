@@ -14,11 +14,16 @@ const shared = {
   async increment(k: string, by = 1) { const n = ((store.get(k) as number) ?? 0) + by; store.set(k, n); return n },
 }
 let clock = Date.UTC(2026, 11, 29, 12), rooms = 0
+/** A room, what the server said in it, and how long until it wakes up by itself. */
+function room() {
+  const out: { type?: string; board?: Row[] }[] = [], timers = new Map<string, number>()
+  return { code: `R${rooms++}`, memory: {} as Record<string, never>, shared, now: () => clock++, timer: (n: string, ms: number) => { timers.set(n, ms) }, timers, out, send: (m: unknown) => { out.push(m as { type?: string }) } }
+}
 /** Opens a room, says each of these, and gives back what the server answered. */
-async function tell(player: { id: string; name: string; handle: string | null }, ...said: unknown[]): Promise<{ type?: string; board?: Row[]; today?: Row[] }[]> {
-  const out: { type?: string }[] = [], room = { code: `R${rooms++}`, memory: {}, shared, now: () => clock++, send: (m: unknown) => { out.push(m as { type?: string }) } }
-  for (const m of said) await desk.message(room, player, m as Record<string, unknown>)
-  return out
+async function tell(player: { id: string; name: string; handle: string | null }, ...said: unknown[]): Promise<{ type?: string; board?: Row[] }[]> {
+  const r = room()
+  for (const m of said) await desk.message(r, player, m as Record<string, unknown>)
+  return r.out
 }
 const guest = (n: number) => ({ id: `guest-${n}`, name: `Guest ${1000 + n}`, handle: null }), ana = { id: 'ana', name: 'Rude <b>Words', handle: 'ana.silva' }
 const trip = (o: object = {}) => ({ type: 'trip', name: 'Lucky Coyote', score: 4000, road: 'MSw', lead: 'pistol', ...o })
@@ -38,7 +43,7 @@ await tell(ana, trip({ key: 'secret-of-one', score: 1000, road: 'm' }))
 expect(board().length === 2 && board()[1]!.k === 'pana' && board()[1]!.score === 4000 && board()[1]!.road === 'MSw', 'Whoever signed in lost the trip they had made')
 expect(board()[1]!.name === 'Lucky Coyote', 'Somebody who signed in is not called by the name the game gave them')
 await tell(ana, trip({ score: 9000, road: 'SWM', duo: true, day: '2026-12-29' }))
-expect(board()[0]!.k === 'pana' && board()[0]!.duo === 1 && (store.get('day.2026-12-29') as Row[]).length === 1, 'The road of the day has no board')
+expect(board()[0]!.k === 'pana' && board()[0]!.duo === 1 && ![...store.keys()].some(k => k.startsWith('day.')), 'A trip on the road of the day is not on the one board there is')
 
 const before = JSON.stringify([...store])
 for (const [why, m] of Object.entries({
@@ -48,8 +53,34 @@ for (const [why, m] of Object.entries({
   'an empty wish': { type: 'wish', picks: ['nope'], text: '   ' },
 })) { const [r] = await tell(guest(9), m); expect(r?.type !== 'kept', `It took ${why}`) }
 expect(JSON.stringify([...store]) === before, 'Something that was turned away was kept')
-await tell(guest(3), trip({ key: 'secret-of-three', day: '2020-01-01' }))
-expect(!store.has('day.2020-01-01'), 'A day long gone got a board')
+
+// Whoever leaves half way is on the board too, as far as they got.
+const line = (n: number) => board().find(r => r.k === mark(`secret-of-${n}`)), going = (n: number, score: number, road = 'm') => trip({ type: 'going', key: `secret-of-${n}`, score, road })
+let r = room()
+await desk.message(r, guest(5), going(5, 300))
+await desk.message(r, guest(5), going(5, 800))
+expect(!line(5) && !r.out.length, 'Somebody still playing is on the board already')
+await desk.leave(r)
+expect(line(5)?.score === 800 && line(5)?.road === 'm', 'Whoever closed the page is not on the board')
+await desk.leave(r)
+r = room()
+await desk.message(r, guest(6), going(6, 700))
+expect((r.timers.get('quiet') ?? 0) >= 60e3, 'Nobody looks after a page that went quiet')
+await desk.timer(r)
+expect(line(6)?.score === 700, 'Whoever went quiet is not on the board')
+await desk.message(r, guest(6), going(6, 2500, 'Ms'))
+await desk.leave(r)
+expect(line(6)?.score === 2500 && board().filter(x => x.k === line(6)!.k).length === 1, 'Whoever came back is not where they got to')
+r = room()
+await desk.message(r, guest(7), going(7, 900))
+await desk.message(r, guest(7), { type: 'over' })
+await desk.leave(r)
+await desk.timer(r)
+expect(!line(7), 'A trip that was over went in twice')
+r = room()
+await desk.message(r, guest(8), going(8, 1e9))
+await desk.leave(r)
+expect(!line(8), 'It took a score nobody can have, from somebody who left')
 
 const said = await tell(guest(4), { type: 'wish', picks: ['stops', 'line', 'x'], text: `Doc: "Again?"\n\u0007 ${'z'.repeat(900)}`, lang: 'pt', score: 7 }, { type: 'wish', picks: ['dead'], text: '' })
 const wishes = [...store].filter(([k]) => /^wish\.\d/.test(k)).map(([, v]) => v as { picks: string[]; text: string; lang: string })

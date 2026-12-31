@@ -17,8 +17,6 @@ const PT = {
   'Drag anywhere': 'Arraste em qualquer lugar',
   'Two players': 'Dois jogadores',
   'Today\'s road': 'A estrada de hoje',
-  'Beat {n}': 'Passe de {n}',
-  'Be the first today': 'Comece o placar de hoje',
   'You are {name}, {gun}': 'Você é {name}, {gun}',
   // the road
   'Today\'s road, {place}': 'A estrada de hoje, {at}',
@@ -98,7 +96,6 @@ const PT = {
   'End of the line': 'Ponto final',
   'Inside': 'Lá dentro',
   'Safe on the bus': 'A salvo no ônibus',
-  'Number {n} today': 'Número {n} de hoje',
   'Number {n} on the board': 'Número {n} do placar',
   'Not on the board': 'Fora do placar',
   'Best ever at {the}': 'Melhor marca até hoje {at}',

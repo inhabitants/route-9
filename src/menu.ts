@@ -7,7 +7,7 @@ import { elsewhere, filmHtml, hasFilm } from './film'
 import { type Want, WANTS } from './quality'
 import type { Cls } from './sim'
 import type { Level, Sound } from './sound'
-import { type Lang, lang, LANGS, speak, spot, t, type Word } from './words'
+import { type Lang, lang, LANGS, speak, t, type Word } from './words'
 
 type Way = 'up' | 'down' | 'left' | 'right' | 'take' | 'back' | 'menu'
 const KEYS: Record<string, Way> = {
@@ -65,7 +65,7 @@ export class Menu {
       e.stopImmediatePropagation()
       if (!way) return
       e.preventDefault()
-      if (!e.repeat || way === 'left' || way === 'right') this.go(way)
+      if (!e.repeat || way === 'left' || way === 'right' || this.view === 'best' && (way === 'up' || way === 'down')) this.go(way)
     }, true)
     el.addEventListener('pointerdown', () => { this.touched = performance.now() })
     el.addEventListener('pointerover', e => { const row = (e.target as HTMLElement).closest<HTMLElement>('[data-do]'); if (row && e.pointerType === 'mouse' && !e.buttons) this.mark(row) })
@@ -94,7 +94,7 @@ export class Menu {
   }
 
   /** The board or the account has news. */
-  fresh(): void { if (this.open && (this.view === 'best' || this.view === 'badges')) { const top = this.el.firstElementChild!.scrollTop; this.turn(this.view, this.on?.dataset['do']); this.el.firstElementChild!.scrollTop = top } }
+  fresh(): void { if (this.open && (this.view === 'best' || this.view === 'badges')) { const at = () => [this.el.firstElementChild!, this.scores].map(e => e?.scrollTop ?? 0), [top, row] = at(); this.turn(this.view, this.on?.dataset['do']); this.el.firstElementChild!.scrollTop = top!; if (this.scores) this.scores.scrollTop = row! } }
 
   /** A gamepad has no keydown, so it is looked at every frame. */
   step(): void {
@@ -118,11 +118,14 @@ export class Menu {
     ;(row.closest('label') ?? row).classList.add('pick')
     row.focus()
   }
+  /** The list of scores, which is longer than the sign. */
+  private get scores(): HTMLElement | null { return this.el.querySelector('.everybody ol') }
   private get rows(): HTMLElement[] { return [...this.el.querySelectorAll<HTMLElement>('[data-do]')] }
   private go(way: Way): void {
     const rows = this.rows, i = rows.indexOf(this.on!), row = rows[i]!
     if (way === 'menu') this.close()
     else if (way === 'back') this.back()
+    else if (this.view === 'best' && (way === 'up' || way === 'down')) this.scores?.scrollBy({ top: way === 'up' ? -120 : 120 })
     else if (way === 'up' || way === 'down') { this.mark(rows[(i + (way === 'up' ? rows.length - 1 : 1)) % rows.length]!); this.host.sound.tick() }
     else if (row instanceof HTMLInputElement) { if (way !== 'take') this.level(row.dataset['do'] as Level, Number(row.value) + (way === 'left' ? -1 : 1)) }
     else if (row.dataset['do'] === 'look' && way !== 'take') { const { picture } = this.host; picture.choose(WANTS[(WANTS.indexOf(picture.want) + (way === 'left' ? WANTS.length - 1 : 1)) % WANTS.length]!) }
@@ -133,7 +136,7 @@ export class Menu {
     host.sound.wake()
     if (what === 'close') this.close()
     else if (what === 'back') this.back()
-    else if (what === 'two' || what === 'best' || what === 'badges') this.turn(what)
+    else if (what === 'two' || what === 'best' || what === 'badges') { this.turn(what); if (what === 'best') void this.host.account.look() }
     else if (what === 'join') void host.account.join('badges')
     else if (what === 'film') { if (!elsewhere()) this.turn('film') }
     else if (what === 'leave') host.leave()
@@ -168,6 +171,7 @@ export class Menu {
     this.el.innerHTML = `<div class="sign ${view}">${view === 'list' ? this.list() : `${view === 'two' ? this.two() : view === 'best' ? this.best() : view === 'badges' ? this.badges() : `<h2>${t('The film')}</h2>${filmHtml(t('The film'))}`}<button data-do="back">${t('Back')}</button>`}</div>`
     this.levels()
     this.mark(this.rows.find(r => r.dataset['do'] === on) ?? this.rows[0]!)
+    this.scores?.querySelector('.mine')?.scrollIntoView({ block: 'center' })
   }
 
   private list(): string {
@@ -200,9 +204,9 @@ export class Menu {
   }
 
   private best(): string {
-    const { account: a, event, face } = this.host, all = event ? null : a.world, today = event ? null : a.today, rows = (l: board.Line[]) => board.rowsHtml(l, face, 8, a.me)
+    const { account: a, event, face } = this.host, all = event ? null : a.world
     return `<h2>${t('Scoreboard')}</h2>
-      <div class="lists"><div><h3>${t(all ? 'How far everybody got' : 'Best trips')}</h3>${rows(all ?? board.top())}</div><div><h3>${t('Today\'s road')}, ${spot(board.daily().place).place}</h3>${rows(today ?? board.topToday())}</div></div>`
+      <div class="everybody"><h3>${t(all ? 'How far everybody got' : 'Best trips')}</h3>${board.rowsHtml(all ?? board.top(), face, Infinity, a.me)}</div>`
   }
 
   /** What adds up from one trip to the next, and where it is kept. */

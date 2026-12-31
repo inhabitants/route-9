@@ -388,3 +388,11 @@ Alone, the bots print the same numbers as before, to the last digit.
 - **Checked** in three whole matches up to the bus, the ride on the roof, and falling, cowering and being sewn to the ground. The bots play as before.
 
 **Not known yet:** what those 0.7 ms are on an old phone. When somebody turns right around at full speed, the knee still moves faster than it did.
+
+### The same day: one scoreboard, and everybody on it
+
+- **What the person directing asked, looking at the scoreboard:** don't split it by today, let one list grow, and put people on it who did not finish either, if they don't come back to the game.
+- **One list.** Today's road is still there to play, and its trips go where all the others go. The menu shows everybody, up to a hundred, opens at your own line, and reads the board again each time.
+- **Leaving counts.** Until now a trip only went in when somebody fell, finished, or left through the menu after a stop. Now the page tells the game server how far they are every five seconds. If the page closes, or goes a minute and a half without a point, the server puts the trip on the board. Whoever comes back and does better moves their line up. Without Patch, the browser keeps the same notes for itself.
+- **What went wrong on the way:** the first version passed its check and did nothing on Patch. A room that closes with the last one out never tells anybody that they left. Now it waits three minutes.
+- **Checked** against Patch's sandbox: closing the page, standing still and then coming back, and leaving through the menu. On a computer, and on a phone's screen upright and on its side.

@@ -32,9 +32,9 @@ A stop lasts two and a half minutes if you catch the first bus, and has its own 
 
 **Twelve badges** add up over all your trips. Some take one good run, some take a hundred people on the bus. On Patch, signing in keeps them in your account. Without an account they stay in that browser.
 
-**The scoreboard** on Patch is the same for everybody. One line per person, with their best trip and the stops they reached: red is where they fell. Everybody is on it under two words the game picked, like Lucky Coyote. An account keeps the same two; the name somebody signed in with is never shown. Everywhere else the scoreboard is that browser's.
+**The scoreboard** on Patch is the same for everybody. One line per person, with their best trip and the stops they reached: red is where they fell, or where they left. Whoever closes the game half way is on it too, as far as they got, and coming back to do better moves their line up. Everybody is on it under two words the game picked, like Lucky Coyote. An account keeps the same two; the name somebody signed in with is never shown. Everywhere else the scoreboard is that browser's.
 
-**Today's road** (the blue sign on the opening screen, or T) starts at the same stop, with the same driver and the same people out there, for everyone until midnight. It has its own scoreboard.
+**Today's road** (the blue sign on the opening screen, or T) starts at the same stop, with the same driver and the same people out there, for everyone until midnight. Its trips go on the same scoreboard as all the others.
 
 | Stop | The ground | Who walks there | What comes through | Who comes last |
 |---|---|---|---|---|
@@ -67,7 +67,7 @@ Or step in later: when the second pair of hands moves, that person is in.
 - `?lang=pt` or `?lang=en` sets the language. Without it the game uses the one picked in the menu, or else the browser's.
 - `?quality=low`, `medium` or `high` fixes the picture for that page, without changing what the menu remembers.
 - `?stop=meadow`, `shore` or `snow` and `?lead=pistol` (or any other weapon) fix the place and the leader.
-- Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop, the best on today's road and the day's totals. It works offline.
+- Open the same page with `?board` on a second monitor of the same machine for the live top eight, the best run at each stop and the day's totals. It works offline.
 - Nobody types a name: each run gets one that is easy to read out loud, like Lucky Coyote, on a "Hello, I am" sticker. At an event, scores stay in that browser's local storage, and there are no accounts, no badges and no questions at the end.
 
 ## Run it

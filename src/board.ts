@@ -1,24 +1,25 @@
 // Scores stay on this machine. The second monitor is the same file opened with ?board.
-import { FIRST, SECOND } from './everyone'
+import { FIRST, LINES, SECOND } from './everyone'
 import { stamp } from './faces'
 import { read, write } from './keep'
 import { type Place, PLACES, STOPS } from './places'
 import { type Cls, LEADS } from './sim'
 import { LANG, LANGS, type Lang, num, speak, spot, t } from './words'
 
-/** One trip down the road. It is saved at every stop, so a trip is one line on the board. */
+/** One trip down the road. It is saved as it goes, so a trip is one line on the board, whoever leaves half way included. */
 export interface Run { id: string; name: string; score: number; saved: number; t: number; at: number; road: { place: Place; score: number; out: boolean }[]; lead: Cls; streak: number; /** Two people drove it. */ duo?: boolean; /** It was the road of this day. */ day?: string }
 /** What any board shows of a trip, from here or from everybody. */
 export interface Line { id: string; name: string; score: number; lead: Cls; road: { place: Place; out: boolean }[]; duo?: boolean }
 export interface Best { name: string; score: number; lead: Cls; at: number; duo?: boolean }
 interface Day { day: string; saved: number; kills: number; trips: number }
-const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', TURN = 'route9.turn', DAILY = 'route9.today'
+const KEY = 'route9.trips', BEST = 'route9.best', CAMP = 'route9.camps', DAY = 'route9.day', TURN = 'route9.turn'
+/** How many lines fit on the second monitor. */
 const ROWS = 8
 const wire = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('route9')
 
 /** No typing in a queue: every trip gets a name anyone can read out loud, and nobody on the board has it already. */
 export function newName(more: { name: string }[] = []): string {
-  const taken = new Set([...more, ...top(), ...topToday(), ...Object.values(read<Partial<Record<Place, Camp | null>>>(CAMP, {}))].map(r => r?.name)), pick = (l: string[]) => l[Math.floor(Math.random() * l.length)]
+  const taken = new Set([...more, ...top(), ...Object.values(read<Partial<Record<Place, Camp | null>>>(CAMP, {}))].map(r => r?.name)), pick = (l: string[]) => l[Math.floor(Math.random() * l.length)]
   for (;;) { const name = `${pick(FIRST)} ${pick(SECOND)}`; if (!taken.has(name)) return name }
 }
 /** The road used to go on for ever. A trip from those days counts as far as it goes now. */
@@ -26,16 +27,19 @@ const cut = (r: Run): Run => r.road.length > STOPS ? { ...r, road: r.road.slice(
 export const top = (): Run[] => read<Run[]>(KEY, []).map(cut).sort((a, b) => b.score - a.score || a.at - b.at)
 export const best = (): Partial<Record<Place, Best>> => read(BEST, {})
 
-/** Saves the trip as it stands. Says where it landed (1 = first, 0 = off the board) and whether this stop has never been played better. */
+const place = (run: Run): Run[] => [...top().filter(r => r.id !== run.id), run].sort((a, b) => b.score - a.score || a.at - b.at)
+/** A trip that is still going, in case nobody comes back to it. */
+export const keep = (run: Run) => write(KEY, place(run).slice(0, LINES))
+/** A stop is over. Says where it landed (1 = first, 0 = off the board) and whether this stop has never been played better. */
 export function save(run: Run, kills: number): { rank: number; record: boolean } {
-  const list = [...top().filter(r => r.id !== run.id), run].sort((a, b) => b.score - a.score || a.at - b.at), rank = list.indexOf(run) + 1
-  write(KEY, list.slice(0, ROWS))
+  const list = place(run), rank = list.indexOf(run) + 1
+  write(KEY, list.slice(0, LINES))
   const here = run.road[run.road.length - 1]!, all = best(), was = all[here.place], record = here.score > (was?.score ?? 0)
   if (record) { all[here.place] = { name: run.name, score: here.score, lead: run.lead, at: run.at, ...(run.duo ? { duo: true } : {}) }; write(BEST, all) }
   const d = today()
   write(DAY, { ...d, saved: d.saved + run.saved, kills: d.kills + kills, trips: d.trips + (run.road.length === 1 ? 1 : 0) })
   wire?.postMessage({ type: 'run', id: run.id })
-  return { rank: rank <= ROWS ? rank : 0, record: record && !!was }
+  return { rank: rank <= LINES ? rank : 0, record: record && !!was }
 }
 const date = (): string => { const now = new Date(); return `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}` }
 function today(): Day {
@@ -49,15 +53,6 @@ export function daily(): Daily {
   const day = date(), n = Math.floor(Date.UTC(...(day.split('-').map((v, i) => Number(v) - (i === 1 ? 1 : 0)) as [number, number, number])) / 864e5)
   return { day, seed: Math.imul(n, 0x9e3779b1) >>> 0, place: PLACES[n % PLACES.length]!, lead: LEADS[(n * 7 + 3) % LEADS.length]! }
 }
-/** Its own board, wiped every midnight. */
-export const topToday = (): Run[] => { const t = read<{ day: string; runs: Run[] } | null>(DAILY, null); return t?.day === date() ? t.runs.map(cut) : [] }
-export function saveToday(run: Run): number {
-  const list = [...topToday().filter(r => r.id !== run.id), run].sort((a, b) => b.score - a.score || a.at - b.at)
-  write(DAILY, { day: date(), runs: list.slice(0, ROWS) })
-  wire?.postMessage({ type: 'run', id: run.id })
-  return list.indexOf(run) + 1
-}
-
 /** Whoever fell leaves a camp at that stop, and does not leave it. The next player there finds both. */
 export interface Camp { name: string; n: number; lead?: Cls }
 export const camp = (p: Place): Camp | null => read<Partial<Record<Place, Camp | null>>>(CAMP, {})[p] ?? null
@@ -94,11 +89,10 @@ export function showBoard(el: HTMLElement): void {
   let fresh = ''
   const face = (c: Cls) => `<img alt="" src="${stamp(c)}">`
   const draw = () => {
-    const rows = top(), recs = best(), d = today()
+    const rows = top().slice(0, ROWS), recs = best(), d = today()
     el.innerHTML = `<h1>Route 9</h1>
       <ol class="rows">${rows.map((r, i) => `<li class="${r.id === fresh ? 'new' : ''}"><span>${i + 1}</span>${face(r.lead)}${badgeHtml(r)}<em>${r.road.slice(-6).map(s => `<i class="${s.out ? '' : 'fell'}">${sign(s.place)}</i>`).join('')}</em><b>${num(r.score)}</b></li>`).join('') || `<li class="empty">${t('The road is empty. Be the first.')}</li>`}</ol>
       <aside><h2>${t('Best at each stop')}</h2>${PLACES.map(p => { const b = recs[p]; return `<div class="stop">${sign(p)}<p>${spot(p).place}<b>${b ? num(b.score) : t('Open')}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : ''}</div>` }).join('')}
-        ${(() => { const road = daily(), b = topToday()[0]; return `<div class="stop daily">${sign(road.place)}<p>${t('Today\'s road')}<b>${b ? num(b.score) : t('Open')}</b></p>${b ? face(b.lead) + `<small>${who(b)}</small>` : face(road.lead)}</div>` })()}
         <p class="day">${t('{n} on the bus today', { n: `<b>${num(d.saved)}</b>` })}<br>${t('{n} put down', { n: `<b>${num(d.kills)}</b>` })}</p></aside>
       <p class="live"><span id="now">${t('Waiting for the next driver')}</span><span><b>Sint</b>.fyi</span></p>`
   }

@@ -8,7 +8,7 @@ import type { Place } from './places'
 import type { Cls } from './sim'
 
 interface Player { id: string }
-interface Room { send: (m: unknown) => void; leave: () => void; on: (type: 'message', f: (message: unknown, from: string | null) => void) => void }
+interface Room { send: (m: unknown) => void; leave: () => void; on: (type: 'message' | 'status' | 'close', f: (message: unknown) => void) => void }
 interface Desk extends EventTarget {
   getPlayer: () => Promise<Player | null>
   signIn: (o: { reason: string }) => Promise<Player | null>
@@ -30,14 +30,16 @@ const show = (r: Row): Line => ({ id: r.k, name: given(r.name), score: r.score, 
 
 export class Account {
   private player: Player | null = null
-  /** Everybody's best trips, and today's. Null until somebody answers. */
+  /** Everybody's best trips. Null until somebody answers. */
   world: Line[] | null = null
-  today: Line[] | null = null
   /** They have just come back from signing in, to see their things kept. */
   returned = false
   private busy: Promise<void> = Promise.resolve()
 
-  constructor(private day: () => string, private changed: () => void) {}
+  /** Open for as long as a trip lasts. When it closes without a word, the game server knows they left. */
+  private seat: Promise<Room | null> | null = null
+
+  constructor(private changed: () => void) {}
   /** Is there anybody to keep things for us here. */
   get open(): boolean { return !!desk() }
   /** The name the game gave them, kept in their account. Never the one they signed in with. */
@@ -81,9 +83,9 @@ export class Account {
     } catch { /* offline, or the account is not answering: it stays here and goes next time */ }
   }
 
-  private async look(): Promise<void> {
-    const d = desk()!, rows = async (k: string) => ((await d.shared.get(k) ?? []) as Row[]).map(show)
-    try { [this.world, this.today] = await Promise.all([rows('board'), rows(`day.${this.day()}`)]); this.changed() } catch { /* no board today */ }
+  /** The board as it is now. Others go on it while somebody plays. */
+  async look(): Promise<void> {
+    if (this.open) try { this.world = ((await desk()!.shared.get('board') ?? []) as Row[]).map(show); this.changed() } catch { /* no board for now */ }
   }
   /** Where a score stands among everybody else's best. 0 off the board. */
   rank(rows: Line[], score: number): number {
@@ -105,16 +107,37 @@ export class Account {
       })
     } catch { return null } finally { room?.leave() }
   }
+  /** What the game server needs to know of a trip, and who made it. */
+  private told(run: Run): Record<string, unknown> {
+    if (!this.player && !read(KEY, '')) write(KEY, crypto.randomUUID())
+    const key = read(KEY, '')
+    return { name: this.name || run.name, score: run.score, road: road(run.road), lead: run.lead, duo: !!run.duo, ...(key ? { key } : {}) }
+  }
+  /** A trip as it stands. If nobody comes back to it, the game server puts it on the board by itself. */
+  async going(run: Run): Promise<void> {
+    const d = desk()
+    if (!d) return
+    // A room that closes with the last one out never gets to say who left, so this one waits a little.
+    const seat = this.seat ??= d.rooms.create({ max: 1, keep: 3, mode: 'trip' }).then(room => {
+      const lost = () => { if (this.seat === seat) this.seat = null }
+      room.on('status', () => { /* whoever is playing alone does not need to hear about the line */ })
+      room.on('close', lost)
+      return room
+    }).catch(() => { this.seat = null; return null })
+    try { (await seat)?.send({ type: 'going', ...this.told(run) }) } catch { /* the next one tries again */ }
+  }
   /** A trip is over: it goes on the board, with an account or without one. */
   async post(run: Run): Promise<void> {
     if (!this.open) return
+    const seat = this.seat
+    this.seat = null
     if (this.player) await this.sync() // the account may already have a name for them
-    else if (!read(KEY, '')) write(KEY, crypto.randomUUID())
-    const key = read(KEY, ''), a = await this.leave({ type: 'trip', name: this.name || run.name, score: run.score, road: road(run.road), lead: run.lead, duo: !!run.duo, ...(run.day ? { day: run.day } : {}), ...(key ? { key } : {}) })
+    const what = this.told(run), key = what['key'], a = await this.leave({ type: 'trip', ...what }), room = await seat
+    // If that did not arrive, the last thing they said on the way counts.
+    try { if (a) room?.send({ type: 'over' }); room?.leave() } catch { /* already gone */ }
     if (!a) return
     if (this.player && key) write(KEY, '') // that line is theirs by name now
     if (Array.isArray(a['board'])) this.world = (a['board'] as Row[]).map(show)
-    if (Array.isArray(a['today'])) this.today = (a['today'] as Row[]).map(show)
     this.changed()
   }
   /** What somebody would like to see in the game. */
