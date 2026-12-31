@@ -378,7 +378,7 @@ Alone, the bots print the same numbers as before, to the last digit.
 
 - **Where:** Claude Code (Claude Opus 5.6).
 - **What the person directing said:** there are proper words for how a body moves, and we get this wrong in almost all our games. Route 9 first.
-- **They were right:** measured in a running game, the foot on the ground slid 1.6 to 2 metres for every metre a person moved forward, and up to 2.7 sideways or backwards. The legs only ever knew how to run ahead, and people here spend about half their time moving sideways or backwards, shooting at something else.
+- **They were right:** measured in a running game, the foot on the ground slid 1.6 to 2 metres for every metre a person moved forward, and 2.1 to 3 sideways or backwards. The legs only ever knew how to run ahead, and people here spend about half their time moving sideways or backwards, shooting at something else.
 - **Now the foot decides** (`src/legs.ts`). It comes down, stays, and the hip, the knee and the ankle are worked out from there. The hips turn to where the feet are going while the shoulders stay with the gun. Backwards, the tip of the shoe comes first and the heel last.
 - **Everybody got ankles.** The foot was stuck to the shin in every model. It is cut loose while the model is read, so no file changed.
 - **Footprints** on sand and snow are left where a foot comes down, not every 62 centimetres.
